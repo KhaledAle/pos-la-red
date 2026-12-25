@@ -1,0 +1,70 @@
+import { useEffect, useState } from "react";
+import type { PublicUser } from "@lared/shared";
+import { api, getToken, setToken } from "./api.js";
+import { AuthScreen } from "./components/AuthScreen.js";
+import { Shell, type PageId } from "./components/Shell.js";
+import { PinLoginModal } from "./components/PinLoginModal.js";
+import { CatalogPage } from "./pages/CatalogPage.js";
+import { FloorsPage } from "./pages/FloorsPage.js";
+import { HomePage } from "./pages/HomePage.js";
+import { RolesPage } from "./pages/RolesPage.js";
+import { SettingsPage } from "./pages/SettingsPage.js";
+import { UsersPage } from "./pages/UsersPage.js";
+import { useThemeStore } from "./stores/themeStore.js";
+
+export function App() {
+  const [user, setUser] = useState<PublicUser | null>(null);
+  const [page, setPage] = useState<PageId>("home");
+  const [checking, setChecking] = useState(true);
+  const [startupError, setStartupError] = useState("");
+  const [switchPinOpen, setSwitchPinOpen] = useState(false);
+  const theme = useThemeStore((state) => state.theme);
+  const toggleTheme = useThemeStore((state) => state.toggle);
+
+  useEffect(() => {
+    if (!getToken()) {
+      setChecking(false);
+      return;
+    }
+    api<{ user: PublicUser }>("/api/auth/me")
+      .then(({ user: current }) => setUser(current))
+      .catch(() => {
+        setToken(null);
+        setStartupError("La sesión anterior venció. Ingresa de nuevo.");
+      })
+      .finally(() => setChecking(false));
+  }, []);
+
+  function signOut() {
+    setToken(null);
+    setUser(null);
+    setPage("home");
+  }
+
+  if (checking) return <div className="loading-screen">Conectando con La Red…</div>;
+  if (!user) return <><AuthScreen onLogin={setUser} />{startupError && <p className="startup-error" role="status">{startupError}</p>}</>;
+
+  const pageContent = {
+    home: <HomePage user={user} onPage={setPage} />,
+    floors: <FloorsPage user={user} />,
+    catalog: <CatalogPage user={user} />,
+    users: <UsersPage user={user} />,
+    roles: <RolesPage />,
+    settings: <SettingsPage user={user} />,
+  }[page];
+
+  return (
+    <Shell
+      user={user}
+      page={page}
+      theme={theme}
+      onPage={setPage}
+      onTheme={toggleTheme}
+      onSwitchPin={() => setSwitchPinOpen(true)}
+      onLogout={signOut}
+    >
+      {pageContent}
+      {switchPinOpen && <PinLoginModal onClose={() => setSwitchPinOpen(false)} onLogin={(nextUser) => { setUser(nextUser); setPage("home"); setSwitchPinOpen(false); }} />}
+    </Shell>
+  );
+}

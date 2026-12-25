@@ -1,0 +1,126 @@
+import cors from "@fastify/cors";
+import jwt from "@fastify/jwt";
+import multipart from "@fastify/multipart";
+import rateLimit from "@fastify/rate-limit";
+import { PrismaClient } from "@prisma/client";
+import { Prisma } from "@prisma/client";
+import { HttpError } from "./errors.js";
+import Fastify, { type FastifyInstance } from "fastify";
+import { ZodError } from "zod";
+import type { PermissionKey } from "@lared/shared";
+import "./types.js";
+import { registerAuthRoutes } from "./modules/auth.js";
+import { registerCatalogRoutes } from "./modules/catalog.js";
+import { registerFloorRoutes } from "./modules/floors.js";
+import { registerOrganizationRoutes } from "./modules/organization.js";
+import { registerUserRoutes } from "./modules/users.js";
+
+type AppOptions = {
+  prisma?: PrismaClient;
+  jwtSecret?: string;
+  webOrigin?: string;
+};
+
+export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
+  const jwtSecret = options.jwtSecret ?? process.env.JWT_SECRET;
+  if (!jwtSecret || jwtSecret.length < 32) {
+    throw new Error("JWT_SECRET must be configured with at least 32 characters.");
+  }
+
+  const app = Fastify({ logger: true, trustProxy: false });
+  const prisma = options.prisma ?? new PrismaClient();
+  app.decorate("prisma", prisma);
+  app.decorateRequest("currentUser", null);
+
+  await app.register(cors, {
+    origin: options.webOrigin ?? process.env.WEB_ORIGIN ?? "http://localhost:5173",
+  });
+  await app.register(jwt, { secret: jwtSecret });
+  await app.register(multipart, { limits: { fileSize: 2_000_000, files: 1 } });
+  await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+
+  app.decorate("authenticate", async (request, reply) => {
+    let subject: number;
+    try {
+      const payload = await request.jwtVerify<{ sub: number }>();
+      subject = Number(payload.sub);
+    } catch {
+      await reply.code(401).send({ message: "Autenticación requerida." });
+      return;
+    }
+
+    const user = await app.prisma.usuario.findUnique({
+      where: { id: subject },
+      include: {
+        rol: {
+          include: { permisos: { include: { permiso: true } } },
+        },
+      },
+    });
+    if (!user || !user.activo || !user.rol.activoF1) {
+      await reply.code(401).send({ message: "La sesión ya no es válida." });
+      return;
+    }
+    request.currentUser = {
+      id: user.id,
+      nombre: user.nombre,
+      username: user.username,
+      rol: {
+        id: user.rol.id,
+        codigo: user.rol.codigo,
+        nombre: user.rol.nombre,
+      },
+      permisos: user.rol.permisos.map(({ permiso }) => permiso.clave),
+    };
+  });
+
+  app.decorate("authorize", (permission: PermissionKey) => async (request, reply) => {
+    if (!request.currentUser) {
+      await reply.code(401).send({ message: "Autenticación requerida." });
+      return;
+    }
+    if (!request.currentUser.permisos.includes(permission)) {
+      await reply.code(403).send({ message: "No tienes permiso para esta acción." });
+    }
+  });
+
+  app.get("/api/health", async () => ({ status: "ok" }));
+  await registerAuthRoutes(app);
+  await registerUserRoutes(app);
+  await registerOrganizationRoutes(app);
+  await registerFloorRoutes(app);
+  await registerCatalogRoutes(app);
+
+  app.setErrorHandler((error, _request, reply) => {
+    if (error instanceof ZodError) {
+      return reply.code(400).send({
+        message: "Datos no válidos.",
+        errors: error.issues.map((issue) => ({
+          field: issue.path.join("."),
+          message: issue.message,
+        })),
+      });
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError) {
+      if (error.code === "P2002") {
+        return reply.code(409).send({ message: "Ya existe un registro con esos datos." });
+      }
+      if (error.code === "P2025") {
+        return reply.code(404).send({ message: "No se encontró el registro solicitado." });
+      }
+      if (error.code === "P2003") {
+        return reply.code(409).send({ message: "No se puede completar la acción por relaciones existentes." });
+      }
+    }
+    if (error instanceof HttpError) {
+      return reply.code(error.statusCode).send({ message: error.message });
+    }
+    app.log.error(error);
+    return reply.code(500).send({ message: "Ocurrió un error interno." });
+  });
+
+  app.addHook("onClose", async () => {
+    if (!options.prisma) await prisma.$disconnect();
+  });
+  return app;
+}

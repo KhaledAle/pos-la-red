@@ -1,0 +1,79 @@
+sku,nombre,nombre_corto,categoria,precio_venta,tipo_control,destino_kds,disponible_por_defecto,es_combo,grupos_modificadores,stock_minimo
+SKU-001,Ceviche Criollo,Cev. Criollo,Ceviches,25.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-002,Ceviche Norteño,Cev. Norteño,Ceviches,25.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-003,Ceviche Clásico,Cev. Clásico,Ceviches,28.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-004,Ceviche Mixto,Cev. Mixto,Ceviches,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-005,Ceviche de Langostinos,Cev. Langostinos,Ceviches,38.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-006,Ceviche de Trucha,Cev. Trucha,Ceviches,32.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-007,Ceviche Valle del Mantaro,Cev. Valle Mantaro,Ceviches,34.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-008,Ceviche Carretillero,Cev. Carretillero,Ceviches,32.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-009,Ceviche de Conchas Negras,Cev. Conchas Negras,Ceviches,34.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-010,Ceviche La Red,Ceviche La Red,Piqueos,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-011,Ceviche en Copa a los 3 Ajíes,Cev. Copa 3 Ajíes,Piqueos,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-012,Choritos a la Chalaca (12 und.),Choritos Chalaca x12,Piqueos,24.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-013,Piqueo Marino,Piqueo Marino,Piqueos,40.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-014,Mi Causa,Mi Causa,Piqueos,38.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-015,Tiradito Limeño,Tiradito Limeño,Tiraditos,25.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-016,Tiradito Clásico,Tiradito Clásico,Tiraditos,25.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-017,Tiradito a los 3 Ajíes,Tiradito 3 Ajíes,Tiraditos,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-018,Causa Encevichada,Causa Encevichada,Causas,32.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-019,Causa con Pulpa de Cangrejo,Causa Pulpa Cangrejo,Causas,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-020,Causa con Pulpo al Olivo,Causa Pulpo Olivo,Causas,32.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-021,Chicharrón de Pescado,Chich. Pescado,Crujientes,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-022,Chicharrón Mixto,Chich. Mixto,Crujientes,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-023,Jalea de Pescado,Jalea de Pescado,Crujientes,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-024,Jalea Mixta,Jalea Mixta,Crujientes,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-025,Chicharrón de Calamar,Chich. Calamar,Crujientes,38.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-026,Chicharrón de Camarones,Chich. Camarones,Crujientes,45.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-027,Chicharrón de Pejerrey,Chich. Pejerrey,Crujientes,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-028,Chita Frita,Chita Frita,Crujientes,45.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-029,Chita a lo Macho,Chita a lo Macho,Crujientes,50.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-030,Chaufa de Pescado,Chaufa Pescado,Arroces,25.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-031,Chaufa de Mariscos,Chaufa Mariscos,Arroces,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-032,Chaufa de Langostinos,Chaufa Langostinos,Arroces,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-033,Chaufa con Aros de Calamar,Chaufa Aros Calamar,Arroces,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-034,Arroz con Mariscos,Arroz c/ Mariscos,Arroces,32.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-035,Picante de Mariscos,Picante Mariscos,Arroces,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-036,Tacu Tacu a lo Macho,Tacu Tacu Macho,Arroces,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-037,Tacu Tacu Escabechado,Tacu Tacu Escab.,Arroces,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-038,Tacu Tacu Limeño,Tacu Tacu Limeño,Arroces,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-039,Milanesa de Pescado,Milanesa Pescado,Arroces,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-040,Tortilla de Langostinos,Tortilla Langost.,Arroces,35.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-041,Sudado de Pescado (Mixto),Sudado Pesc. Mixto,Para el Frío,40.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-042,Sudado de Tramboyo,Sudado Tramboyo,Para el Frío,40.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-043,Parihuela de Pescado (Mixto),Parihuela Mixta,Para el Frío,45.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-044,Parihuela de Tramboyo,Parihuela Tramboyo,Para el Frío,48.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-045,Chupe de Langostinos,Chupe Langostinos,Para el Frío,40.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-046,Chupe de Camarones,Chupe Camarones,Para el Frío,45.00,DISPONIBILIDAD,COCINA,false,false,,0
+SKU-047,Chicharrón de Pollo,Chich. de Pollo,Peruanísimos,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-048,Chaufa Salvaje,Chaufa Salvaje,Peruanísimos,25.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-049,Lomo Saltado,Lomo Saltado,Peruanísimos,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-050,Bistec a lo Pobre,Bistec a lo Pobre,Peruanísimos,30.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-051,Chicha Morada 1L,Chicha Morada 1L,Refrescos,12.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-052,Maracuyá 1L,Maracuyá 1L,Refrescos,12.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-053,Limonada 1L,Limonada 1L,Refrescos,12.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-054,Limonada Frozen 1L,Limonada Frozen 1L,Refrescos,14.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-055,Gaseosa Personal,Gaseosa Personal,Gaseosas,3.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-056,Gaseosa Gordita,Gaseosa Gordita,Gaseosas,6.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-057,Gaseosa 1L,Gaseosa 1L,Gaseosas,8.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-058,Gaseosa 1 1/2L,Gaseosa 1.5L,Gaseosas,12.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-059,Cerveza Pilsen,Cerveza Pilsen,Cervezas,10.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-060,Cerveza Cusqueña Dorada,Cusqueña Dorada,Cervezas,12.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-061,Cerveza Cusqueña Negra,Cusqueña Negra,Cervezas,12.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-062,Cerveza Cusqueña de Trigo,Cusqueña Trigo,Cervezas,12.00,STOCK_UNITARIO,BARRA_CAJA,true,false,,6
+SKU-063,Pisco Sour,Pisco Sour,Aperitivos,15.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-064,Maracuyá Sour,Maracuyá Sour,Aperitivos,15.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-065,Chilcano de Pisco,Chilcano de Pisco,Aperitivos,15.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-066,Ceviche + Mostrito Marino,Cev. + Mostrito Mar.,Fusiones Marinas,22.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-067,Leche de Tigre Especial,Leche Tigre Esp.,Fusiones Marinas,18.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-068,Combo 1: Chaufa de Pescado,C1 Chaufa Pescado,Combos,18.00,DISPONIBILIDAD,COCINA,true,true,ENTRADA_COMBO,0
+SKU-069,Combo 2: Arroz o Chaufa de Mariscos,C2 Arr/Chau Maris.,Combos,22.00,DISPONIBILIDAD,COCINA,true,true,ENTRADA_COMBO|FONDO_C2,0
+SKU-070,Combo 3: Chicharrón de Pescado,C3 Chich. Pescado,Combos,20.00,DISPONIBILIDAD,COCINA,true,true,ENTRADA_COMBO,0
+SKU-071,Combo 4: Pescado al Ajo,C4 Pescado al Ajo,Combos,20.00,DISPONIBILIDAD,COCINA,true,true,ENTRADA_COMBO,0
+SKU-072,Combo 5: Sudado de Pescado,C5 Sudado Pescado,Combos,22.00,DISPONIBILIDAD,COCINA,true,true,ENTRADA_COMBO,0
+SKU-073,Combo 6: Chaufa Salvaje,C6 Chaufa Salvaje,Combos,20.00,DISPONIBILIDAD,COCINA,true,true,ENTRADA_COMBO,0
+SKU-074,Combo Mar y Tierra 1: Chaufa de Pollo,MT1 Cev+Chau Pollo,Combos Mar y Tierra,18.00,DISPONIBILIDAD,COCINA,true,true,,0
+SKU-075,Combo Mar y Tierra 2: Chicharrón de Pollo,MT2 Cev+Chich Pollo,Combos Mar y Tierra,20.00,DISPONIBILIDAD,COCINA,true,true,,0
+SKU-076,Ceviche Jr.,Ceviche Jr.,Unidades,12.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-077,Leche de Tigre,Leche de Tigre,Unidades,12.00,DISPONIBILIDAD,COCINA,true,false,,0
+SKU-078,Chilcano Especial,Chilcano Especial,Unidades,9.00,DISPONIBILIDAD,COCINA,true,false,,0
