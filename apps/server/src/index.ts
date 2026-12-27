@@ -8,7 +8,7 @@ dotenv.config({
 });
 
 const app = await buildApp();
-const port = Number(process.env.PORT ?? 3001);
+const port = Number(process.env.WEB_DIST_PATH ? process.env.PORT ?? 3001 : 3002);
 const host = process.env.HOST ?? "0.0.0.0";
 
 try {

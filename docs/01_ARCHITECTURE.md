@@ -95,7 +95,7 @@ pos-la-red/
 
 ## 3. Convenciones de Puertos y Desarrollo
 - **Backend Fastify + Socket.IO:** `http://0.0.0.0:3001` (expuesto en LAN para que el celular de Cocina se conecte por IP local).
-- **Frontend Vite (Modo Dev):** `http://localhost:5173` (con proxy hacia `:3001/api` y `:3001/socket.io`).
+- **Modo desarrollo:** Vite en `http://localhost:5173` reenvía `/api` y `/socket.io` al servidor en `:3002`; el `.exe` conserva el puerto `:3001`, así pueden ejecutarse ambos sin cruzar las solicitudes.
 - **Producción (Electron `.exe`):** Fastify sirve los archivos estáticos compilados de `apps/web-pos/dist` directamente en el puerto `3001`, de modo que:
   - Electron carga `http://localhost:3001`.
   - El celular de Cocina carga `http://<IP-LOCAL-CAJA>:3001/cocina`.

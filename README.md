@@ -70,9 +70,9 @@ Repositorio: [KhaledAle/pos-la-red](https://github.com/KhaledAle/pos-la-red)
    ```
 
    - POS web: <http://localhost:5173>
-   - API: <http://localhost:3001/api/health>
+   - API (desarrollo): <http://localhost:3002/api/health>
 
-   La API y Vite escuchan en la red local; en desarrollo, Vite reenvía `/api` y `/socket.io` al servidor. Para usar Cocina en un teléfono, conecta ambos dispositivos a la misma Wi-Fi y abre en Caja **Conectar Cocina (QR)**. El QR lleva a `http://<IP-LAN>:5173/cocina`; permite el acceso al puerto `5173` en el firewall de Windows si se solicita. En desarrollo, la API usa el puerto `3001`.
+   En desarrollo, Vite en `5173` reenvía `/api` y `/socket.io` al backend en `3002`; el `.exe` usa `3001` para evitar conflictos si se ejecutan juntos. Para usar Cocina en un teléfono durante desarrollo, conecta ambos dispositivos a la misma Wi-Fi y abre en Caja **Conectar Cocina (QR)**. El QR lleva a `http://<IP-LAN>:5173/cocina`; permite el acceso al puerto `5173` en el firewall de Windows si se solicita.
 
 ## Caja y aplicación Windows
 

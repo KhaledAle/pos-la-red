@@ -29,7 +29,7 @@ export async function registerNetworkRoutes(app: FastifyInstance) {
     }
     const ip = findLanAddress();
     if (!ip) throw new HttpError("No se encontró una dirección IPv4 Wi-Fi/Ethernet activa.", 503);
-    const apiPort = Number(process.env.PORT ?? 3001);
+    const apiPort = Number(process.env.WEB_DIST_PATH ? process.env.PORT ?? 3001 : 3002);
     const webPort = Number(process.env.WEB_PORT ?? (process.env.WEB_DIST_PATH ? apiPort : 5173));
     return {
       ip,
