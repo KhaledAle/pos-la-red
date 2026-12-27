@@ -309,7 +309,6 @@ async function main() {
           tipoControl: row.tipo_control,
           destinoKds: row.destino_kds,
           disponiblePorDefecto: row.disponible_por_defecto === "true",
-          disponibleHoy: row.disponible_por_defecto === "true",
           esCombo: row.es_combo === "true",
           stockMinimo: Number(row.stock_minimo),
           activo: true,

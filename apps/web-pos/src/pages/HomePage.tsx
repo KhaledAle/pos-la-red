@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Map, Package, ShieldCheck, Users } from "lucide-react";
+import { ArrowRight, Map, Package, ShoppingCart, Users } from "lucide-react";
 import { api } from "../api.js";
+import { Wallet } from "lucide-react";
 import type { PageId } from "../components/Shell.js";
 import type { PublicUser } from "@lared/shared";
 
@@ -41,10 +42,12 @@ export function HomePage({ user, onPage }: Props) {
   useEffect(() => { void load(); }, []);
 
   async function finishSetup() {
+    const adminPassword = window.prompt("Ingresa la contraseña del administrador para completar la configuración.");
+    if (!adminPassword) return;
     try {
       await api("/api/organization", {
         method: "PATCH",
-        body: JSON.stringify({ onboardingCompleto: true }),
+        body: JSON.stringify({ onboardingCompleto: true, adminPassword }),
       });
       setNotice("Configuración inicial completada.");
       await load();
@@ -54,20 +57,20 @@ export function HomePage({ user, onPage }: Props) {
   }
 
   const cards = [
+    { title: "POS y pedidos", detail: "Salón, rondas y comandas", icon: ShoppingCart, page: "pos" as const, permission: "orders:view" },
     { title: "Carta y disponibilidad", detail: `${summary?.products ?? "—"} productos · ${summary?.categories ?? "—"} categorías`, icon: Package, page: "catalog" as const, permission: "catalog:view" },
     { title: "Salón y distribución", detail: `${summary?.floors ?? "—"} pisos configurados`, icon: Map, page: "floors" as const, permission: "floor:view" },
     { title: "Equipo", detail: user.rol.nombre, icon: Users, page: "users" as const, permission: "users:manage" },
+    { title: "Caja y reportes", detail: "Turnos, inventario, ventas", icon: Wallet, page: "operations" as const, permission: "cash:manage" },
   ];
 
   return (
     <div className="page-stack">
       <section className="welcome-panel">
         <div>
-          <p className="eyebrow">Panel de administración</p>
-          <h1>Hola, {user.nombre.split(" ")[0]}</h1>
-          <p>Administra el salón, la carta y los accesos de {summary?.nombreComercial ?? "Marisquería La Red"}.</p>
+          <p className="eyebrow">Panel de {user.rol.nombre}</p>
+          <h1>Hola, {user.nombre}</h1>
         </div>
-        <ShieldCheck className="welcome-icon" size={58} />
       </section>
 
       {summary && !summary.onboardingCompleto && user.permisos.includes("organization:manage") && (
@@ -103,7 +106,7 @@ export function HomePage({ user, onPage }: Props) {
           </button>
         ))}
       </section>
-      <p className="muted small-text">Fase 1 cubre seguridad, configuración, carta y mapa. La toma de pedidos, KDS y caja se habilitarán en fases posteriores.</p>
+      <p className="muted small-text">Gestiona el salón, los pedidos y la carta desde La Red.</p>
     </div>
   );
 }

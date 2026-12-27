@@ -1,3 +1,4 @@
+import bcrypt from "bcryptjs";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
@@ -26,6 +27,7 @@ const organizationSelect = {
 } as const;
 
 const patchSchema = z.object({
+  adminPassword: z.string().min(1).max(256),
   nombreComercial: z.string().trim().min(2).max(160).optional(),
   eslogan: z.string().trim().max(200).optional(),
   titularAdmin: z.string().trim().max(160).optional(),
@@ -38,6 +40,7 @@ const patchSchema = z.object({
   nubefactUrl: z.string().url().nullable().optional(),
   preciosIncluyenIgv: z.boolean().optional(),
   onboardingCompleto: z.boolean().optional(),
+  rutaBackupDrive: z.string().trim().min(1).max(500).optional(),
 });
 
 export async function registerOrganizationRoutes(app: FastifyInstance) {
@@ -56,15 +59,38 @@ export async function registerOrganizationRoutes(app: FastifyInstance) {
   app.patch("/api/organization", {
     preHandler: [app.authenticate, app.authorize("organization:manage")],
   }, async (request, reply) => {
-    const data = patchSchema.parse(request.body);
+    const body = patchSchema.parse(request.body);
+    const user = request.currentUser;
+    if (!user || user.rol.codigo !== "ADMIN") {
+      return reply.code(403).send({ message: "Solo un administrador puede actualizar la organización." });
+    }
+    const admin = await app.prisma.usuario.findUnique({
+      where: { id: user.id },
+      select: { passwordHash: true, rol: { select: { codigo: true } } },
+    });
+    if (!admin || admin.rol.codigo !== "ADMIN" || !(await bcrypt.compare(body.adminPassword, admin.passwordHash))) {
+      return reply.code(403).send({ message: "La contraseña del administrador es incorrecta." });
+    }
+    const { adminPassword: _adminPassword, ...data } = body;
     if (!Object.keys(data).length) {
       return reply.code(400).send({ message: "No hay cambios para guardar." });
     }
-    return app.prisma.organizacionConfig.upsert({
-      where: { id: 1 },
-      update: data,
-      create: data,
-      select: organizationSelect,
+    return app.prisma.$transaction(async (tx) => {
+      const config = await tx.organizacionConfig.upsert({
+        where: { id: 1 },
+        update: data,
+        create: data,
+        select: organizationSelect,
+      });
+      await tx.auditoriaEvento.create({
+        data: {
+          usuarioId: user.id,
+          accion: "ACTUALIZAR_CONFIG_ORG",
+          entidad: "ORGANIZACION",
+          detalleJson: data,
+        },
+      });
+      return config;
     });
   });
 }

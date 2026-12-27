@@ -12,12 +12,15 @@
     "@lared/shared": "workspace:*",
     "@tanstack/react-query": "^5.83.0",
     "lucide-react": "^0.468.0",
+    "qrcode": "^1.5.4",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
+    "socket.io-client": "^4.8.4",
     "zustand": "^5.0.6"
   },
   "devDependencies": {
     "@tailwindcss/forms": "^0.5.10",
+    "@types/qrcode": "^1.5.6",
     "@types/react": "^19.1.8",
     "@types/react-dom": "^19.1.7",
     "@vitejs/plugin-react": "^4.7.0",

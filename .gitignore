@@ -1,4 +1,6 @@
 node_modules/
+apps/desktop/runtime/
+apps/desktop/release//
 **/node_modules/
 dist/
 coverage/

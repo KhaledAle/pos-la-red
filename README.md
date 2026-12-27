@@ -1,27 +1,35 @@
 # POS La Red
 
-Sistema POS local-first para Restaurant - Marisquería **LA RED**, Huancayo. El alcance actual entrega la **Fase 1: núcleo administrativo, autenticación/RBAC, salón, carta híbrida e importación CSV**.
+Sistema POS local-first para Restaurant - Marisquería **LA RED**, Huancayo. Están implementadas las **Fases 1, 2 y 3**: núcleo administrativo, POS táctil, KDS en tiempo real, ventas y Caja, inventario, reportes, respaldos y aplicación de escritorio Windows.
 
 Repositorio: [KhaledAle/pos-la-red](https://github.com/KhaledAle/pos-la-red)
 
 ## Alcance implementado
 
-- Monorepo pnpm con `apps/server`, `apps/web-pos`, `apps/desktop` (la aplicación de escritorio/`.exe` se incorpora en Fase 3) y `packages/shared`.
+- Monorepo pnpm con `apps/server`, `apps/web-pos`, `apps/desktop` y `packages/shared`.
 - API Fastify + TypeScript + Zod + JWT + Prisma/PostgreSQL.
 - Login con contraseña, cambio rápido de operador por PIN táctil y autorización de supervisor.
-- RBAC con cinco roles; `ADMIN`, `MOZO_CAJERO` y `COCINA` habilitados en Fase 1.
+- RBAC con cinco roles; `ADMIN`, `MOZO_CAJERO` y `COCINA` habilitados.
 - Seed idempotente para organización, sede, pisos, mesas, roles/permisos, usuarios, modificadores, notas rápidas y catálogo CSV.
 - Editor táctil del plano con arrastre, ajuste de tamaño/forma/capacidad, control de colisiones y guardado transaccional.
 - Catálogo híbrido, control diario de disponibilidad, productos estacionales, combos, categorías protegidas e importador CSV con previsualización.
 - Tema día/noche persistido localmente, paleta La Red y logo incluido en la app web. No se descargan fuentes, scripts ni iconos desde CDNs.
-
-La toma de pedidos, envío de rondas/KDS en tiempo real, cobro, cierre de caja y el instalador Electron quedan fuera de esta fase.
+- Órdenes de mesa, para llevar y delivery; rondas incrementales, venta libre auditada, cambios/unión de mesas e impresión de comandas.
+- KDS mobile-first con estados FIFO, resumen de platos, alertas en tiempo real, disponibilidad de productos y acceso local mediante QR.
+- Cambios/anulaciones de ítems con motivo; se solicita PIN de supervisor cuando la preparación ya comenzó.
+- Precuenta e impresión de comprobantes internos, cobro con varios medios, pagos parciales, división de cuenta y descuentos/cortesías auditados.
+- Apertura y cierre de Caja, movimientos de caja chica, cortes X/Z, anulación de ventas con reversión de inventario y stock unitario de bebidas.
+- Administración de proveedores, reportes filtrables y exportación CSV.
+- Respaldos PostgreSQL comprimidos y con rotación. Para Google Drive, la carpeta de destino debe estar sincronizada localmente por Google Drive for Desktop; el sistema no se autentica ni sube archivos a Drive mediante una API.
+- Aplicación Electron para Windows x64, con Fastify/Socket.IO local y la web compilada servida en el puerto `3001`.
 
 ## Requisitos
 
 - Node.js 20+ (probado en Node 24).
-- pnpm 9+.
+- pnpm 12.30.1 (versión fijada en `package.json`).
 - PostgreSQL local 15+ disponible en `localhost:5432`.
+- `pg_dump` en el `PATH` o definido mediante `PG_DUMP_PATH` para crear respaldos.
+- Windows x64 para generar o instalar el ejecutable Electron.
 
 ## Preparar el entorno en Windows
 
@@ -64,7 +72,19 @@ La toma de pedidos, envío de rondas/KDS en tiempo real, cobro, cierre de caja y
    - POS web: <http://localhost:5173>
    - API: <http://localhost:3001/api/health>
 
-   La API escucha en `0.0.0.0:3001`; PostgreSQL y el backend permanecen en la red local. En desarrollo, Vite reenvía `/api` al servidor.
+   La API y Vite escuchan en la red local; en desarrollo, Vite reenvía `/api` y `/socket.io` al servidor. Para usar Cocina en un teléfono, conecta ambos dispositivos a la misma Wi-Fi y abre en Caja **Conectar Cocina (QR)**. El QR lleva a `http://<IP-LAN>:5173/cocina`; permite el acceso al puerto `5173` en el firewall de Windows si se solicita. En desarrollo, la API usa el puerto `3001`.
+
+## Caja y aplicación Windows
+
+Las operaciones de Caja requieren un turno abierto. Antes de cobrar, abrir/cerrar turnos o usar reportes, migra la base y actualiza los permisos con los comandos anteriores. Para generar el instalador NSIS x64:
+
+```powershell
+pnpm build:exe
+```
+
+El instalador queda en `apps/desktop/release/`. Electron sirve POS y KDS por el puerto `3001`; PostgreSQL no se incluye en el instalador y debe estar iniciado en la PC. Crea `%APPDATA%\@lared\desktop\.env` con `DATABASE_URL` y `JWT_SECRET` antes del primer inicio. No copies credenciales reales al repositorio ni al instalador.
+
+Para respaldos automáticos, instala `pg_dump` y configura la ruta de respaldo desde la aplicación. Si la carpeta está dentro de Google Drive, verifica que Google Drive for Desktop la sincronice. Consulta [la guía de escritorio](apps/desktop/README.md) y [la especificación de Fase 3](docs/05_SPEC_FASE3_CAJA_BUILD.md).
 
 ## Cuentas iniciales de prueba
 
@@ -74,7 +94,7 @@ La toma de pedidos, envío de rondas/KDS en tiempo real, cobro, cierre de caja y
 | `caja1` | `caja123` | `2222` |
 | `cocina1` | `cocina123` | `3333` |
 
-Son credenciales **solo para desarrollo/pruebas locales**. El seed guarda hashes bcrypt, y no reemplaza contraseñas ya existentes al volver a ejecutarse. Cámbialas antes de usar el sistema con datos reales. La contraseña de PostgreSQL se configura localmente en `.env`; no se documenta ni se almacena en el repositorio.
+Las cuentas corresponden a `ADMIN`, `MOZO_CAJERO` y `COCINA`, respectivamente; los otros dos roles no tienen usuario seed habilitado. Son credenciales **solo para desarrollo/pruebas locales**. El seed guarda hashes bcrypt y no reemplaza contraseñas ni restablece la disponibilidad diaria que un operador haya cambiado. Cámbialas antes de usar el sistema con datos reales. La contraseña de PostgreSQL se configura localmente en `.env`; no se documenta ni se almacena en el repositorio.
 
 ## Comandos de validación
 
@@ -83,24 +103,25 @@ pnpm prisma:validate
 pnpm typecheck
 pnpm test
 pnpm build
+pnpm build:exe
 ```
 
-Los tests verifican la integridad del CSV maestro (78 productos, 9 estacionales y 8 de stock unitario) y el rechazo de SKUs duplicados. Para una prueba completa de persistencia, la base local debe estar configurada y migrada.
+Los tests verifican la integridad del CSV maestro (78 productos, 9 estacionales y 8 de stock unitario), la validación de rondas KDS y cuándo se requiere PIN de supervisor. Para probar persistencia y el flujo de Caja/Cocina, la base local debe estar configurada, migrada y sembrada.
 
 ## Organización del repositorio
 
 ```text
 apps/
-  server/       API Fastify, autenticación, RBAC y módulos Fase 1
-  web-pos/      POS administrativo React/Vite para pantalla táctil
-  desktop/      Reserva para el contenedor Electron de Fase 3
+  server/       API Fastify, autenticación, RBAC, órdenes, red local y KDS
+  web-pos/      POS y KDS React/Vite para pantalla táctil/móvil
+  desktop/      Contenedor Electron y scripts del instalador Windows
 packages/
   shared/       Permisos y tipos compartidos
 prisma/
   data/         CSV maestro de 78 productos
   schema.prisma Modelo PostgreSQL/Prisma
   seed.ts       Seed inicial idempotente
-docs/           Arquitectura, esquema, entorno y especificación de Fase 1
+docs/           Arquitectura, esquema, entorno y especificaciones de Fases 1, 2 y 3
 ```
 
 ## Seguridad y operación
@@ -110,3 +131,5 @@ docs/           Arquitectura, esquema, entorno y especificación de Fase 1
 - Las respuestas de autenticación y usuarios nunca incluyen los hashes de contraseña ni PIN.
 - La eliminación de categorías en uso se bloquea, y el guardado del mapa rechaza colisiones y elementos fuera del piso.
 - Los permisos se reevalúan en cada solicitud autenticada; los cambios de roles tienen efecto al instante.
+- Socket.IO conecta Caja y Cocina dentro de la LAN; no se necesita internet para el flujo local.
+- Los cobros y cierres se procesan transaccionalmente; los movimientos sensibles de Caja y los descuentos quedan auditados.

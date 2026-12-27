@@ -1,19 +1,21 @@
 import { useState } from "react";
 import {
-  LayoutDashboard, Map, Moon, Package, Settings, Shield, Sun, Users,
-  LogOut, PanelLeftClose, PanelLeftOpen, KeyRound, type LucideIcon,
+  LayoutDashboard, Map, Moon, Package, Settings, Shield, Sun, Users, ShoppingCart,
+  LogOut, PanelLeftClose, PanelLeftOpen, KeyRound, Wallet, type LucideIcon,
 } from "lucide-react";
 import type { PublicUser } from "@lared/shared";
 
-export type PageId = "home" | "floors" | "catalog" | "users" | "roles" | "settings";
+export type PageId = "home" | "pos" | "floors" | "catalog" | "users" | "roles" | "settings" | "operations";
 
 const navigation: Array<{ id: PageId; label: string; icon: LucideIcon; permission?: string }> = [
   { id: "home", label: "Inicio", icon: LayoutDashboard, permission: "dashboard:view" },
+  { id: "pos", label: "POS y pedidos", icon: ShoppingCart, permission: "orders:view" },
   { id: "floors", label: "Salón y mesas", icon: Map, permission: "floor:view" },
   { id: "catalog", label: "Carta y disponibilidad", icon: Package, permission: "catalog:view" },
   { id: "users", label: "Usuarios", icon: Users, permission: "users:manage" },
   { id: "roles", label: "Roles y permisos", icon: Shield, permission: "roles:manage" },
   { id: "settings", label: "Configuración", icon: Settings, permission: "organization:manage" },
+  { id: "operations", label: "Caja y reportes", icon: Wallet },
 ];
 
 type Props = {
@@ -29,14 +31,15 @@ type Props = {
 
 export function Shell({ user, page, theme, onPage, onTheme, onSwitchPin, onLogout, children }: Props) {
   const [collapsed, setCollapsed] = useState(false);
-  const items = navigation.filter((item) => user.permisos.includes(item.permission ?? ""));
+  const items = navigation.filter((item) => item.id === "operations"
+    ? ["cash:manage", "inventory:manage", "suppliers:manage", "reports:view", "backups:manage"].some((permission) => user.permisos.includes(permission))
+    : user.permisos.includes(item.permission ?? ""));
 
   return (
     <div className={`app-layout ${collapsed ? "sidebar-collapsed" : ""}`}>
       <aside className="sidebar">
         <div className="brand-row">
-          <img src="/logo-la-red.jpeg" alt="" />
-          {!collapsed && <span>LA RED</span>}
+          <img src="/logo-la-red.jpeg" alt="Marisquería La Red" />
           <button className="icon-button collapse-button" aria-label={collapsed ? "Expandir menú" : "Contraer menú"} onClick={() => setCollapsed((value) => !value)}>
             {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
           </button>

@@ -10,8 +10,9 @@
     "test": "pnpm --filter @lared/server test",
     "prisma": "prisma",
     "prisma:validate": "prisma validate --schema prisma/schema.prisma",
-    "prisma:migrate": "prisma migrate dev --name phase1_core",
-    "prisma:seed": "prisma db seed"
+    "prisma:migrate": "prisma migrate dev --name phase2_pos_kds",
+    "prisma:seed": "prisma db seed",
+    "build:exe": "pnpm build && pnpm exec prisma generate --schema prisma/schema.prisma && node apps/desktop/scripts/clean-runtime.mjs && pnpm --filter @lared/server deploy --prod apps/desktop/runtime/server --config.node-linker=hoisted && node apps/desktop/scripts/prepare-runtime.mjs && pnpm --filter @lared/desktop build"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

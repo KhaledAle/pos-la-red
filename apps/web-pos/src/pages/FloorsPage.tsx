@@ -15,7 +15,21 @@ type Floor = {
   mesas: Table[]; elementosMapa: MapElement[];
 };
 type Site = { id: number; nombre: string; direccion: string; pisos: Floor[] };
-type MoveStart = { kind: "mesa" | "elemento"; id: number };
+type MoveStart = {
+  kind: "mesa" | "elemento";
+  id: number;
+  startClientX: number;
+  startClientY: number;
+};
+type DragPreview = {
+  kind: MoveStart["kind"];
+  id: number;
+  posX: number;
+  posY: number;
+  deltaX: number;
+  deltaY: number;
+  valid: boolean;
+};
 
 const elementTypes = ["ESCALERA", "BARRA", "PUERTA", "COCINA", "BANO", "PARED"];
 
@@ -35,6 +49,7 @@ export function FloorsPage({ user }: { user: PublicUser }) {
   const [elementType, setElementType] = useState("BARRA");
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [dragPreview, setDragPreview] = useState<DragPreview | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const moveStart = useRef<MoveStart | null>(null);
 
@@ -74,34 +89,62 @@ export function FloorsPage({ user }: { user: PublicUser }) {
     if (!canEdit) return;
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
-    moveStart.current = { kind, id };
+    moveStart.current = { kind, id, startClientX: event.clientX, startClientY: event.clientY };
+    setDragPreview(null);
   }
 
-  function finishMove(event: React.PointerEvent<HTMLElement>) {
+  function getDragPreview(event: React.PointerEvent<HTMLElement>): DragPreview | null {
     const active = moveStart.current;
     const currentFloor = floor;
     const grid = gridRef.current;
-    if (!active || !currentFloor || !grid) return;
-    moveStart.current = null;
+    if (!active || !currentFloor || !grid) return null;
     const bounds = grid.getBoundingClientRect();
     const cellWidth = bounds.width / currentFloor.anchoGrid;
     const cellHeight = bounds.height / currentFloor.altoGrid;
     const item = allDraftItems.find((candidate) => candidate.id === active.id);
-    if (!item) return;
+    if (!item) return null;
     const posX = Math.max(0, Math.min(currentFloor.anchoGrid - item.ancho, Math.floor((event.clientX - bounds.left) / cellWidth - item.ancho / 2)));
     const posY = Math.max(0, Math.min(currentFloor.altoGrid - item.alto, Math.floor((event.clientY - bounds.top) / cellHeight - item.alto / 2)));
     const updated = { ...item, posX, posY };
     const conflict = allDraftItems.some((candidate) => candidate.id !== item.id && overlaps(updated, candidate));
-    if (conflict) {
+    return {
+      kind: active.kind,
+      id: active.id,
+      posX,
+      posY,
+      deltaX: event.clientX - active.startClientX,
+      deltaY: event.clientY - active.startClientY,
+      valid: !conflict,
+    };
+  }
+
+  function moveItem(event: React.PointerEvent<HTMLElement>) {
+    if (!moveStart.current) return;
+    setDragPreview(getDragPreview(event));
+  }
+
+  function finishMove(event: React.PointerEvent<HTMLElement>) {
+    if (!moveStart.current) return;
+    const preview = getDragPreview(event);
+    moveStart.current = null;
+    setDragPreview(null);
+    if (!preview) return;
+    if (!preview.valid) {
       setNotice("No se puede superponer una mesa o elemento con otro.");
       return;
     }
-    if (active.kind === "mesa") {
-      setDraftTables((items) => items.map((candidate) => candidate.id === active.id ? { ...candidate, posX, posY } : candidate));
+    const { id, posX, posY, kind } = preview;
+    if (kind === "mesa") {
+      setDraftTables((items) => items.map((candidate) => candidate.id === id ? { ...candidate, posX, posY } : candidate));
     } else {
-      setDraftElements((items) => items.map((candidate) => candidate.id === active.id ? { ...candidate, posX, posY } : candidate));
+      setDraftElements((items) => items.map((candidate) => candidate.id === id ? { ...candidate, posX, posY } : candidate));
     }
     setNotice("");
+  }
+
+  function cancelMove() {
+    moveStart.current = null;
+    setDragPreview(null);
   }
 
   async function saveLayout() {
@@ -266,15 +309,38 @@ export function FloorsPage({ user }: { user: PublicUser }) {
                 <div
                   ref={gridRef}
                   className="layout-grid"
-                  style={{ gridTemplateColumns: `repeat(${floor.anchoGrid}, minmax(48px, 1fr))`, gridTemplateRows: `repeat(${floor.altoGrid}, 56px)`, backgroundSize: `calc(100% / ${floor.anchoGrid}) 56px` }}
+                  style={{
+                    gridTemplateColumns: `repeat(${floor.anchoGrid}, minmax(0, 1fr))`,
+                    gridTemplateRows: `repeat(${floor.altoGrid}, minmax(0, 1fr))`,
+                    backgroundSize: `calc(100% / ${floor.anchoGrid}) calc(100% / ${floor.altoGrid})`,
+                    aspectRatio: `${floor.anchoGrid} / ${floor.altoGrid}`,
+                  }}
+                  onPointerMove={moveItem}
                   onPointerUp={finishMove}
+                  onPointerCancel={cancelMove}
                 >
+                  {dragPreview && (
+                    <div
+                      aria-hidden="true"
+                      className={`drop-preview ${dragPreview.valid ? "valid" : "invalid"}`}
+                      style={{
+                        gridColumn: `${dragPreview.posX + 1} / span ${(allDraftItems.find((item) => item.id === dragPreview.id)?.ancho ?? 1)}`,
+                        gridRow: `${dragPreview.posY + 1} / span ${(allDraftItems.find((item) => item.id === dragPreview.id)?.alto ?? 1)}`,
+                      }}
+                    />
+                  )}
                   {draftTables.map((table) => (
                     <button
                       type="button"
                       key={table.id}
-                      className={`map-table shape-${table.forma.toLowerCase()} ${selectedTableId === table.id ? "selected" : ""}`}
-                      style={{ gridColumn: `${table.posX + 1} / span ${table.ancho}`, gridRow: `${table.posY + 1} / span ${table.alto}` }}
+                      className={`map-table shape-${table.forma.toLowerCase()} ${selectedTableId === table.id ? "selected" : ""} ${dragPreview?.kind === "mesa" && dragPreview.id === table.id ? "dragging" : ""}`}
+                      style={{
+                        gridColumn: `${table.posX + 1} / span ${table.ancho}`,
+                        gridRow: `${table.posY + 1} / span ${table.alto}`,
+                        ...(dragPreview?.kind === "mesa" && dragPreview.id === table.id
+                          ? { transform: `translate3d(${dragPreview.deltaX}px, ${dragPreview.deltaY}px, 0) scale(1.05)` }
+                          : {}),
+                      }}
                       onClick={() => setSelectedTableId(table.id)}
                       onPointerDown={(event) => startMove("mesa", table.id, event)}
                       aria-label={`${table.codigo}, capacidad ${table.capacidad}`}
@@ -287,10 +353,15 @@ export function FloorsPage({ user }: { user: PublicUser }) {
                       role="button"
                       tabIndex={canEdit ? 0 : -1}
                       key={element.id}
-                      className="map-element"
-                      style={{ gridColumn: `${element.posX + 1} / span ${element.ancho}`, gridRow: `${element.posY + 1} / span ${element.alto}` }}
+                      className={`map-element ${dragPreview?.kind === "elemento" && dragPreview.id === element.id ? "dragging" : ""}`}
+                      style={{
+                        gridColumn: `${element.posX + 1} / span ${element.ancho}`,
+                        gridRow: `${element.posY + 1} / span ${element.alto}`,
+                        ...(dragPreview?.kind === "elemento" && dragPreview.id === element.id
+                          ? { transform: `translate3d(${dragPreview.deltaX}px, ${dragPreview.deltaY}px, 0) scale(1.05)` }
+                          : {}),
+                      }}
                       onPointerDown={(event) => startMove("elemento", element.id, event)}
-                      onPointerUp={finishMove}
                       title={canEdit ? "Arrastra para mover" : element.etiqueta}
                     >
                       {element.etiqueta}
@@ -310,6 +381,10 @@ export function FloorsPage({ user }: { user: PublicUser }) {
                   <div className="input-row">
                     <label>Ancho<input type="number" min={1} max={12} value={selectedTable.ancho} onChange={(event) => void updateSelected({ ancho: Number(event.target.value) })} /></label>
                     <label>Alto<input type="number" min={1} max={8} value={selectedTable.alto} onChange={(event) => void updateSelected({ alto: Number(event.target.value) })} /></label>
+                  </div>
+                  <div className="input-row">
+                    <label>Posición X<input type="number" min={0} max={floor.anchoGrid - selectedTable.ancho} value={selectedTable.posX} onChange={(event) => void updateSelected({ posX: Number(event.target.value) })} /></label>
+                    <label>Posición Y<input type="number" min={0} max={floor.altoGrid - selectedTable.alto} value={selectedTable.posY} onChange={(event) => void updateSelected({ posY: Number(event.target.value) })} /></label>
                   </div>
                 </aside>
               )}

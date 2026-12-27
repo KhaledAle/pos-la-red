@@ -1,4 +1,4 @@
-export * from "./permissions";
+export * from "./permissions.js";
 
 export type PublicUser = {
   id: number;

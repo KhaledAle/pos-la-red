@@ -1,4 +1,4 @@
-# Guía de Prerrequisitos e Instalación del Entorno (Fase 0)
+# Guía de Prerrequisitos e Instalación del Entorno (Fases 0–3)
 
 Antes de abrir **GitHub Copilot (Agent Mode)** en Visual Studio Code, verifica que tu PC de desarrollo cuente con las siguientes herramientas instaladas.
 
@@ -45,7 +45,7 @@ DATABASE_URL="postgresql://postgres:TU_CONTRASENA@localhost:5432/lared_pos?schem
 | Herramienta | Versión Recomendada | Verificación en Terminal |
 | :--- | :--- | :--- |
 | **Node.js (LTS)** | `v20.x` o `v22.x` LTS | `node -v` |
-| **pnpm** *(gestor de paquetes para monorepo)* | `v9.x` o `v10.x` | `npm install -g pnpm` → `pnpm -v` |
+| **pnpm** *(gestor de paquetes para monorepo)* | `12.30.1` (fijado en `package.json`) | `corepack enable` → `corepack prepare pnpm@12.30.1 --activate` → `pnpm -v` |
 | **Git** | Última estable | `git -v` |
 | **PostgreSQL (EDB)** | `15 / 16 / 17` *(ya lo tienes)* | `psql --version` |
 | **Visual Studio Code** | Última estable | — |
@@ -70,3 +70,9 @@ Copy-Item .env.example .env
 ```
 
 Edita `.env` con la conexión a tu PostgreSQL local y un `JWT_SECRET` aleatorio. Luego sigue los pasos y comandos de [`README.md`](../README.md) para validar Prisma, crear las tablas, cargar el seed e iniciar la aplicación. No subas `.env` a GitHub.
+
+Para conectar el KDS desde un teléfono en la misma red Wi-Fi, inicia `pnpm dev` en la PC y usa **Conectar Cocina (QR)** desde Caja. Para el instalador Windows x64, prepara/migra la base y ejecuta `pnpm build:exe`; el resultado queda en `apps/desktop/release/`. PostgreSQL se instala y administra por separado.
+
+Al usar el instalador, crea `%APPDATA%\@lared\desktop\.env` con `DATABASE_URL` y `JWT_SECRET`; no copies el archivo `.env` del repositorio a GitHub ni al instalador. Para respaldos, instala `pg_dump` o establece `PG_DUMP_PATH` y configura la carpeta de respaldo desde el POS. Si la carpeta está en Google Drive, debe estar sincronizada localmente por Google Drive for Desktop.
+
+La guía de uso, puertos y alcance implementado de las Fases 1, 2 y 3 está en [`README.md`](../README.md) y [`apps/desktop/README.md`](../apps/desktop/README.md).

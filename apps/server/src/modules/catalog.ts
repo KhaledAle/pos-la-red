@@ -163,19 +163,23 @@ export async function registerCatalogRoutes(app: FastifyInstance) {
   }, async (request) => {
     const id = idSchema.parse((request.params as { id: string }).id);
     const { disponibleHoy } = z.object({ disponibleHoy: z.boolean() }).parse(request.body);
-    return app.prisma.producto.update({
+    const product = await app.prisma.producto.update({
       where: { id },
       data: { disponibleHoy },
       select: { id: true, sku: true, nombre: true, disponibleHoy: true },
     });
+    app.io.to("pos").emit("catalog:availability-changed", product);
+    app.io.to("kds").emit("catalog:availability-changed", product);
+    return product;
   });
 
   app.post("/api/products/reset-daily-availability", {
     preHandler: [app.authenticate, app.authorize("catalog:availability")],
-  }, async () => app.prisma.$transaction(async (tx) => {
+  }, async () => {
+    const result = await app.prisma.$transaction(async (tx) => {
     const products = await tx.producto.findMany({
       where: { activo: true },
-      select: { id: true, disponiblePorDefecto: true },
+      select: { id: true, sku: true, nombre: true, disponiblePorDefecto: true },
     });
     for (const product of products) {
       await tx.producto.update({
@@ -183,8 +187,22 @@ export async function registerCatalogRoutes(app: FastifyInstance) {
         data: { disponibleHoy: product.disponiblePorDefecto },
       });
     }
-    return { reset: products.length };
-  }));
+    return {
+      reset: products.length,
+      products: products.map(({ id, sku, nombre, disponiblePorDefecto }) => ({
+        id,
+        sku,
+        nombre,
+        disponibleHoy: disponiblePorDefecto,
+      })),
+    };
+    });
+    for (const product of result.products) {
+      app.io.to("pos").emit("catalog:availability-changed", product);
+      app.io.to("kds").emit("catalog:availability-changed", product);
+    }
+    return { reset: result.reset };
+  });
 
   app.get("/api/modifiers", { preHandler: app.authenticate }, async () =>
     app.prisma.grupoModificador.findMany({

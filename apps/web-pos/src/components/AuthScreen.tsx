@@ -7,6 +7,7 @@ type Props = { onLogin: (user: Session["user"]) => void };
 export function AuthScreen({ onLogin }: Props) {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [pinMode, setPinMode] = useState(false);
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
@@ -69,7 +70,11 @@ export function AuthScreen({ onLogin }: Props) {
             </label>
             <label>
               Contraseña
-              <input type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+              <input type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} required />
+            </label>
+            <label className="checkbox-row">
+              <input type="checkbox" checked={showPassword} onChange={(event) => setShowPassword(event.target.checked)} />
+              Ver contraseña
             </label>
             {error && <p className="form-error" role="alert">{error}</p>}
             <button className="button button-primary full-width" type="submit" disabled={busy}>

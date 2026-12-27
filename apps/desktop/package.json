@@ -1,0 +1,55 @@
+{
+  "name": "@lared/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Sistema POS local de Restaurant - Marisquería La Red",
+  "author": "Restaurant - Marisquería La Red",
+  "main": "main.cjs",
+  "scripts": {
+    "build": "electron-builder --win nsis --x64"
+  },
+  "devDependencies": {
+    "electron": "^32.3.3",
+    "electron-builder": "^26.0.12"
+  },
+  "build": {
+    "appId": "pe.lared.pos",
+    "productName": "POS La Red",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "main.cjs",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "runtime/server",
+        "to": "server",
+        "filter": [
+          "**/*",
+          "node_modules/**/*",
+          "node_modules/.pnpm/**/*"
+        ]
+      },
+      {
+        "from": "../web-pos/dist",
+        "to": "web-pos"
+      },
+      {
+        "from": "../../Logo La red sin fondo.png",
+        "to": "logo-la-red.png"
+      }
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "assets/icon.ico"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    }
+  }
+}

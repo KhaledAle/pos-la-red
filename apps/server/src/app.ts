@@ -1,6 +1,7 @@
 import cors from "@fastify/cors";
 import jwt from "@fastify/jwt";
 import multipart from "@fastify/multipart";
+import fastifyStatic from "@fastify/static";
 import rateLimit from "@fastify/rate-limit";
 import { PrismaClient } from "@prisma/client";
 import { Prisma } from "@prisma/client";
@@ -14,6 +15,15 @@ import { registerCatalogRoutes } from "./modules/catalog.js";
 import { registerFloorRoutes } from "./modules/floors.js";
 import { registerOrganizationRoutes } from "./modules/organization.js";
 import { registerUserRoutes } from "./modules/users.js";
+import { registerOrderRoutes } from "./modules/orders.js";
+import { registerNetworkRoutes } from "./modules/network.js";
+import { registerSocketPlugin } from "./plugins/socket.js";
+import { registerSalesRoutes } from "./modules/sales.js";
+import { registerCashShiftRoutes } from "./modules/cash-shifts.js";
+import { registerInventoryRoutes } from "./modules/inventory.js";
+import { registerReportRoutes } from "./modules/reports.js";
+import { registerBackupRoutes } from "./modules/backups.js";
+import { resolve } from "node:path";
 
 type AppOptions = {
   prisma?: PrismaClient;
@@ -29,15 +39,47 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   const app = Fastify({ logger: true, trustProxy: false });
   const prisma = options.prisma ?? new PrismaClient();
+  const webOrigin = options.webOrigin ?? process.env.WEB_ORIGIN ?? "http://localhost:5173";
   app.decorate("prisma", prisma);
   app.decorateRequest("currentUser", null);
 
   await app.register(cors, {
-    origin: options.webOrigin ?? process.env.WEB_ORIGIN ?? "http://localhost:5173",
+    origin: (origin, callback) => {
+      if (!origin || origin === webOrigin) {
+        callback(null, true);
+        return;
+      }
+      try {
+        const url = new URL(origin);
+        const host = url.hostname;
+        const octets = host.split(".").map(Number);
+        const privateHost = host === "localhost" || host === "127.0.0.1"
+          || octets[0] === 10
+          || octets[0] === 192 && octets[1] === 168
+          || octets[0] === 172 && octets[1] !== undefined && octets[1] >= 16 && octets[1] <= 31;
+        callback(null, (url.protocol === "http:" || url.protocol === "https:") && privateHost);
+      } catch {
+        callback(null, false);
+      }
+    },
   });
   await app.register(jwt, { secret: jwtSecret });
   await app.register(multipart, { limits: { fileSize: 2_000_000, files: 1 } });
   await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+  registerSocketPlugin(app, webOrigin);
+
+  if (process.env.WEB_DIST_PATH) {
+    const webRoot = resolve(process.env.WEB_DIST_PATH);
+    await app.register(fastifyStatic, { root: webRoot, prefix: "/", wildcard: false, index: false });
+    app.get("/", async (_request, reply) => reply.sendFile("index.html"));
+    app.get("/cocina", async (_request, reply) => reply.sendFile("index.html"));
+    app.setNotFoundHandler(async (request, reply) => {
+      if (request.url.startsWith("/api/") || request.url.startsWith("/socket.io/")) {
+        return reply.code(404).send({ message: "No se encontró la ruta solicitada." });
+      }
+      return reply.sendFile("index.html");
+    });
+  }
 
   app.decorate("authenticate", async (request, reply) => {
     let subject: number;
@@ -90,6 +132,13 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerOrganizationRoutes(app);
   await registerFloorRoutes(app);
   await registerCatalogRoutes(app);
+  await registerOrderRoutes(app);
+  await registerNetworkRoutes(app);
+  await registerSalesRoutes(app);
+  await registerCashShiftRoutes(app);
+  await registerInventoryRoutes(app);
+  await registerReportRoutes(app);
+  await registerBackupRoutes(app);
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ZodError) {

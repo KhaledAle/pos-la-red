@@ -404,7 +404,9 @@ model OrdenDetalle {
   notaCocina          String?
   estadoItem          EstadoItemOrden @default(ACTIVO)
   reemplazadoDeJson   Json?
+  enviadoAt           DateTime?
   createdAt           DateTime        @default(now())
+  ventasDetalles      VentaDetalle[]
 }
 
 model VentaDocumento {
@@ -427,9 +429,23 @@ model VentaDocumento {
   nubefactResponse Json?
   motivoAnulacion  String?
   pagos            Pago[]
+  detalles         VentaDetalle[]
   createdAt        DateTime           @default(now())
 
   @@unique([serie, correlativo])
+}
+
+model VentaDetalle {
+  id            Int            @id @default(autoincrement())
+  ventaId       Int
+  venta         VentaDocumento @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  ordenDetalleId Int?
+  ordenDetalle  OrdenDetalle?  @relation(fields: [ordenDetalleId], references: [id], onDelete: SetNull)
+  nombreSnap    String
+  cantidad      Int
+  precioUnitSnap Decimal       @db.Decimal(10, 2)
+
+  @@index([ordenDetalleId])
 }
 
 model Pago {

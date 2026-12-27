@@ -3,7 +3,12 @@ import { api } from "../api.js";
 
 type Props = {
   onClose: () => void;
-  onAuthorized: (result: { supervisorId: number; supervisorNombre: string }) => void;
+  onAuthorized: (result: {
+    supervisorId: number;
+    supervisorNombre: string;
+    pin: string;
+    motivo: string;
+  }) => void;
 };
 
 export function SupervisorPinModal({ onClose, onAuthorized }: Props) {
@@ -24,7 +29,12 @@ export function SupervisorPinModal({ onClose, onAuthorized }: Props) {
         method: "POST",
         body: JSON.stringify({ pin, motivo }),
       });
-      onAuthorized({ supervisorId: result.supervisorId, supervisorNombre: result.supervisorNombre });
+      onAuthorized({
+        supervisorId: result.supervisorId,
+        supervisorNombre: result.supervisorNombre,
+        pin,
+        motivo,
+      });
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : "No se pudo validar el PIN.");
     } finally {

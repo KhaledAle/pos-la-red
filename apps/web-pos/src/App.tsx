@@ -10,9 +10,13 @@ import { HomePage } from "./pages/HomePage.js";
 import { RolesPage } from "./pages/RolesPage.js";
 import { SettingsPage } from "./pages/SettingsPage.js";
 import { UsersPage } from "./pages/UsersPage.js";
+import { PosPage } from "./features/pos/PosPage.js";
+import { OperationsPage } from "./pages/OperationsPage.js";
+import { CocinaPage } from "./features/pos/CocinaPage.js";
 import { useThemeStore } from "./stores/themeStore.js";
 
 export function App() {
+  const isKitchenPath = window.location.pathname.replace(/\/+$/, "") === "/cocina";
   const [user, setUser] = useState<PublicUser | null>(null);
   const [page, setPage] = useState<PageId>("home");
   const [checking, setChecking] = useState(true);
@@ -35,6 +39,8 @@ export function App() {
       .finally(() => setChecking(false));
   }, []);
 
+  if (isKitchenPath) return <CocinaPage />;
+
   function signOut() {
     setToken(null);
     setUser(null);
@@ -51,6 +57,8 @@ export function App() {
     users: <UsersPage user={user} />,
     roles: <RolesPage />,
     settings: <SettingsPage user={user} />,
+    operations: <OperationsPage user={user} />,
+    pos: <PosPage user={user} />,
   }[page];
 
   return (

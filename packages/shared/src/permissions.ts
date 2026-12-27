@@ -8,6 +8,17 @@ export const permissionKeys = [
   "users:manage",
   "roles:manage",
   "organization:manage",
+  "orders:view",
+  "orders:manage",
+  "kds:view",
+  "kds:manage",
+  "cash:manage",
+  "sales:view",
+  "sales:manage",
+  "inventory:manage",
+  "suppliers:manage",
+  "reports:view",
+  "backups:manage",
 ] as const;
 
 export type PermissionKey = (typeof permissionKeys)[number];
@@ -19,10 +30,15 @@ export const rolePermissionDefaults: Record<string, PermissionKey[]> = {
     "floor:view",
     "catalog:view",
     "catalog:availability",
+    "orders:view",
+    "orders:manage",
+    "cash:manage",
+    "sales:view",
+    "sales:manage",
   ],
-  COCINA: ["dashboard:view", "catalog:view", "catalog:availability"],
-  MOZO: ["dashboard:view", "floor:view", "catalog:view"],
-  CAJERO: ["dashboard:view", "floor:view", "catalog:view"],
+  COCINA: ["dashboard:view", "catalog:view", "catalog:availability", "kds:view", "kds:manage"],
+  MOZO: ["dashboard:view", "floor:view", "catalog:view", "orders:view", "orders:manage"],
+  CAJERO: ["dashboard:view", "floor:view", "catalog:view", "orders:view", "orders:manage"],
 };
 
 export const permissionDescriptions: Record<PermissionKey, string> = {
@@ -35,4 +51,15 @@ export const permissionDescriptions: Record<PermissionKey, string> = {
   "users:manage": "Administrar usuarios",
   "roles:manage": "Administrar permisos de roles",
   "organization:manage": "Administrar configuración de organización",
+  "orders:view": "Ver órdenes y el tablero del salón",
+  "orders:manage": "Crear y modificar órdenes",
+  "kds:view": "Ver comandas de cocina",
+  "kds:manage": "Avanzar el estado de las comandas",
+  "cash:manage": "Administrar turnos, movimientos y cierres de caja",
+  "sales:view": "Consultar ventas y notas de venta",
+  "sales:manage": "Cobrar órdenes y anular ventas",
+  "inventory:manage": "Administrar inventario de bebidas",
+  "suppliers:manage": "Administrar proveedores",
+  "reports:view": "Consultar y exportar reportes",
+  "backups:manage": "Administrar copias de seguridad",
 };
