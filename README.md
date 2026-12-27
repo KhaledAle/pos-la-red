@@ -84,7 +84,20 @@ pnpm build:exe
 
 El instalador queda en `apps/desktop/release/`. Electron sirve POS y KDS por el puerto `3001`; PostgreSQL no se incluye en el instalador y debe estar iniciado en la PC. Crea `%APPDATA%\@lared\desktop\.env` con `DATABASE_URL` y `JWT_SECRET` antes del primer inicio. No copies credenciales reales al repositorio ni al instalador.
 
-Para respaldos automáticos, instala `pg_dump` y configura la ruta de respaldo desde la aplicación. Si la carpeta está dentro de Google Drive, verifica que Google Drive for Desktop la sincronice. Consulta [la guía de escritorio](apps/desktop/README.md) y [la especificación de Fase 3](docs/05_SPEC_FASE3_CAJA_BUILD.md).
+### Conectar Cocina desde un celular
+
+1. Inicia el `.exe` en la PC donde corre PostgreSQL y el servidor POS.
+2. Conecta el celular a la misma red Wi-Fi/LAN de la PC.
+3. En **POS y pedidos**, pulsa **Conectar Cocina (QR)** y escanea el código. También puedes abrir `http://<IP-LAN-de-la-PC>:3001/cocina` en el celular.
+4. Si no conecta, permite conexiones TCP entrantes al puerto `3001` en el Firewall de Windows y comprueba que la red esté configurada como privada. No publiques ese puerto directamente en Internet.
+
+### Acceder y restaurar respaldos
+
+En **Caja y reportes → Backups**, un usuario con permiso de respaldos puede pulsar **Respaldar ahora** y consultar los archivos recientes. La ruta se configura en **Configuración** (`rutaBackupDrive`); el valor inicial es `C:\Backups_LaRed_Drive`, pero confirma la ruta configurada en esta instalación. El proceso usa `pg_dump` (en `PATH` o `PG_DUMP_PATH`) y crea archivos `.sql.gz`; una carpeta de Google Drive debe estar sincronizada localmente por Google Drive for Desktop.
+
+Para restaurar en Windows: detén POS La Red, conserva primero una copia de la base actual, extrae el `.sql.gz` con 7-Zip y ejecuta `psql` apuntando a la base correcta con `-v ON_ERROR_STOP=1 -d lared_pos -f <archivo.sql>`. La restauración reemplaza datos de la base destino; verifica cuidadosamente la base antes de ejecutarla. No compartas el `.env` ni incluyas sus credenciales en comandos, capturas o tickets.
+
+Consulta [la guía de escritorio](apps/desktop/README.md) y [la especificación de Fase 3](docs/05_SPEC_FASE3_CAJA_BUILD.md).
 
 ## Cuentas iniciales de prueba
 

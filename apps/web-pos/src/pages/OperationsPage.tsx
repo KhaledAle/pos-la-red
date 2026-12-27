@@ -6,6 +6,38 @@ import { PrintableNotaVenta, type Organization, type Sale } from "../features/po
 
 type Tab = "caja" | "inventario" | "reportes" | "backups";
 type Shift = { id: number; fechaApertura: string; montoInicial: string | number; usuario: { nombre: string } } | null;
+type CashCloseReport = {
+  turno: {
+    id: number;
+    fechaApertura: string;
+    fechaCierre: string | null;
+    montoInicial: string | number;
+    efectivoEsperado: string | number | null;
+    efectivoDeclarado: string | number | null;
+    diferencia: string | number | null;
+    usuario: { nombre: string };
+  };
+  resumen: {
+    notasEmitidas: number;
+    ventasTotales: string | number;
+    descuentos: string | number;
+    ventasAnuladas: number;
+    montoAnulado: string | number;
+    pagos: Record<string, string | number>;
+    efectivoEsperado: string | number;
+    efectivoDeclarado: string | number;
+    diferencia: string | number;
+    ingresos: string | number;
+    egresos: string | number;
+    movimientosCaja: Array<{ createdAt: string; tipo: string; concepto: string; monto: string | number }>;
+    ventaLibreCantidad: number;
+    ventaLibreTotal: string | number;
+    modificacionesAnulaciones: number;
+    envasesExtraCantidad: number;
+    envasesExtraTotal: string | number;
+  };
+  backup?: { success: boolean; message?: string };
+};
 type CashSummary = {
   ventasTotales: string;
   efectivoVentas: string;
@@ -33,6 +65,14 @@ type ClosedShift = { id: number; fechaApertura: string; fechaCierre: string | nu
 const denominations = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1];
 const paymentMethods = ["EFECTIVO", "YAPE", "PLIN", "VISA", "MASTERCARD", "TRANSFERENCIA"];
 const currency = (value: string | number) => `S/ ${Number(value).toFixed(2)}`;
+const paymentNames: Record<string, string> = {
+  EFECTIVO: "Efectivo",
+  YAPE: "Yape",
+  PLIN: "Plin",
+  VISA: "Tarjeta Visa",
+  MASTERCARD: "Tarjeta Mastercard",
+  TRANSFERENCIA: "Transferencia",
+};
 
 function localDate(value: Date) {
   const shifted = new Date(value.getTime() - value.getTimezoneOffset() * 60000);
@@ -49,6 +89,85 @@ function downloadCsv(filename: string, rows: string[][]) {
   URL.revokeObjectURL(url);
 }
 
+function PrintableCashReport({ report }: { report: CashCloseReport }) {
+  const { turno, resumen } = report;
+  const difference = Number(resumen.diferencia);
+  const differenceLabel = Math.abs(difference) < 0.005
+    ? `CUADRADO (${currency(0)})`
+    : difference > 0
+      ? `SOBRANTE (+${currency(difference)})`
+      : `FALTANTE (-${currency(Math.abs(difference))})`;
+  const paymentRows = Object.entries(paymentNames).map(([method, label]) => ({
+    label,
+    amount: Number(resumen.pagos[method] ?? 0),
+  }));
+  const totalPayments = paymentRows.reduce((total, payment) => total + payment.amount, 0);
+
+  return <article className="print-sheet print-report z-report">
+    <header className="z-report-header">
+      <img src="/logo-la-red.jpeg" alt="Marisquería La Red" />
+      <h1>RESTAURANT - MARISQUERÍA "LA RED"</h1>
+      <strong>Sólo para conocedores</strong>
+      <span>Av. Coronel Santivañez N.° 1925, San Carlos - Huancayo</span>
+      <h2>CIERRE DE CAJA — REPORTE Z</h2>
+    </header>
+    <div className="z-report-meta">
+      <p><b>Turno N.°</b><span>{turno.id}</span></p>
+      <p><b>Responsable de caja</b><span>{turno.usuario.nombre}</span></p>
+      <p><b>Apertura</b><span>{new Date(turno.fechaApertura).toLocaleString("es-PE")}</span></p>
+      <p><b>Cierre</b><span>{turno.fechaCierre ? new Date(turno.fechaCierre).toLocaleString("es-PE") : "—"}</span></p>
+    </div>
+    <section className="z-report-section">
+      <h3>1. Resumen de ventas del turno</h3>
+      <table><tbody>
+        <tr><th>Notas de venta emitidas</th><td>{resumen.notasEmitidas}</td></tr>
+        <tr><th>Descuentos y cortesías aplicados</th><td>{currency(resumen.descuentos)}</td></tr>
+        <tr><th>Ventas anuladas</th><td>{resumen.ventasAnuladas} · {currency(resumen.montoAnulado)}</td></tr>
+        <tr className="z-report-total"><th>Total ventas netas del turno</th><td>{currency(resumen.ventasTotales)}</td></tr>
+      </tbody></table>
+    </section>
+    <section className="z-report-section">
+      <h3>2. Desglose por medio de pago</h3>
+      <table><thead><tr><th>Medio de pago</th><th>Monto (S/)</th></tr></thead><tbody>
+        {paymentRows.map((payment) => <tr key={payment.label}><td>{payment.label}</td><td>{currency(payment.amount)}</td></tr>)}
+        <tr className="z-report-total"><th>Total cobrado</th><td>{currency(totalPayments)}</td></tr>
+      </tbody></table>
+    </section>
+    <section className="z-report-section">
+      <h3>3. Arqueo de efectivo en caja física</h3>
+      <table><tbody>
+        <tr><th>(+) Fondo inicial de apertura</th><td>{currency(turno.montoInicial)}</td></tr>
+        <tr><th>(+) Cobros en efectivo</th><td>{currency(resumen.pagos.EFECTIVO ?? 0)}</td></tr>
+        <tr><th>(+) Ingresos de caja chica</th><td>{currency(resumen.ingresos)}</td></tr>
+        <tr><th>(−) Egresos de caja chica</th><td>− {currency(resumen.egresos)}</td></tr>
+        <tr className="z-report-total"><th>(=) Efectivo esperado en caja</th><td>{currency(resumen.efectivoEsperado)}</td></tr>
+        <tr><th>Efectivo contado / declarado</th><td>{currency(resumen.efectivoDeclarado)}</td></tr>
+        <tr className="z-report-difference"><th>Diferencia de arqueo</th><td>{differenceLabel}</td></tr>
+      </tbody></table>
+    </section>
+    <section className="z-report-section">
+      <h3>4. Movimientos de caja chica</h3>
+      {resumen.movimientosCaja.length
+        ? <table><thead><tr><th>Hora</th><th>Tipo</th><th>Concepto</th><th>Monto</th></tr></thead><tbody>
+          {resumen.movimientosCaja.map((movement, index) => <tr key={`${movement.createdAt}-${index}`}><td>{new Date(movement.createdAt).toLocaleTimeString("es-PE")}</td><td>{movement.tipo === "INGRESO" ? "Ingreso" : "Egreso"}</td><td>{movement.concepto}</td><td>{currency(movement.monto)}</td></tr>)}
+        </tbody></table>
+        : <p>No se registraron movimientos de caja chica.</p>}
+    </section>
+    <section className="z-report-section">
+      <h3>5. Control de auditoría del turno</h3>
+      <table><tbody>
+        <tr><th>Ítems de venta libre / fuera de carta</th><td>{resumen.ventaLibreCantidad} · {currency(resumen.ventaLibreTotal)}</td></tr>
+        <tr><th>Modificaciones y anulaciones de platos</th><td>{resumen.modificacionesAnulaciones}</td></tr>
+        <tr><th>Envases / tápers extra cobrados</th><td>{resumen.envasesExtraCantidad} · {currency(resumen.envasesExtraTotal)}</td></tr>
+      </tbody></table>
+    </section>
+    <footer className="z-report-signatures">
+      <div><span>Firma Cajero / Operador</span><i /></div>
+      <div><span>V.° B.° Administración (Jesús Janampa Guzmán)</span><i /></div>
+    </footer>
+  </article>;
+}
+
 export function OperationsPage({ user }: { user: PublicUser }) {
   const allowedTabs: Tab[] = [
     ...(user.permisos.includes("cash:manage") ? ["caja" as const] : []),
@@ -63,7 +182,7 @@ export function OperationsPage({ user }: { user: PublicUser }) {
   const [openingAmount, setOpeningAmount] = useState("0.00");
   const [movement, setMovement] = useState({ tipo: "EGRESO", monto: "", concepto: "" });
   const [counts, setCounts] = useState<Record<string, string>>({});
-  const [closeReport, setCloseReport] = useState<Record<string, unknown>>();
+  const [closeReport, setCloseReport] = useState<CashCloseReport>();
   const [beverages, setBeverages] = useState<Beverage[]>([]);
   const [inventoryMovements, setInventoryMovements] = useState<InventoryMovement[]>([]);
   const [selectedBeverage, setSelectedBeverage] = useState("");
@@ -168,6 +287,11 @@ export function OperationsPage({ user }: { user: PublicUser }) {
   async function addMovement(event: React.FormEvent) {
     event.preventDefault();
     if (!shift) return;
+    const remainingCash = Number(summary?.efectivoEsperado ?? 0) - Number(movement.monto || 0);
+    if (movement.tipo === "EGRESO" && remainingCash < 0
+      && !window.confirm(`Este egreso dejaría el efectivo esperado en ${currency(remainingCash)}. ¿Deseas registrarlo de todos modos?`)) {
+      return;
+    }
     setBusy(true);
     try {
       await api(`/api/cash-shifts/${shift.id}/movements`, { method: "POST", body: JSON.stringify({ ...movement, monto: Number(movement.monto) }) });
@@ -183,16 +307,16 @@ export function OperationsPage({ user }: { user: PublicUser }) {
     if (!shift || !window.confirm("¿Confirmas el cierre de caja Z? Esta acción cierra el turno.")) return;
     setBusy(true);
     try {
-      const result = await api<Record<string, unknown>>(`/api/cash-shifts/${shift.id}/close`, {
+      const result = await api<CashCloseReport>(`/api/cash-shifts/${shift.id}/close`, {
         method: "POST",
         body: JSON.stringify({ conteo: Object.fromEntries(Object.entries(counts).map(([denomination, count]) => [denomination, Number(count || 0)])) }),
       });
       setCloseReport(result);
       setShift(null);
       setSummary(undefined);
-      setNotice((result.backup as { success?: boolean })?.success
+      setNotice(result.backup?.success
         ? "Turno cerrado. El backup de PostgreSQL se generó correctamente."
-        : `Turno cerrado. No se pudo completar el backup: ${(result.backup as { message?: string })?.message ?? "revisa la configuración."}`);
+        : `Turno cerrado. No se pudo completar el backup: ${result.backup?.message ?? "revisa la configuración."}`);
       window.setTimeout(() => window.print(), 150);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "No se pudo cerrar el turno.");
@@ -372,7 +496,7 @@ export function OperationsPage({ user }: { user: PublicUser }) {
       {tab === "backups" && user.permisos.includes("backups:manage") && <section className="panel"><div className="panel-heading"><div><p className="eyebrow">PostgreSQL · Google Drive for Desktop</p><h2>Copias de seguridad</h2></div><button className="button button-primary" disabled={busy} onClick={() => void runBackup()}>Respaldar ahora</button></div><p className="muted">La carpeta de destino configurada debe estar sincronizada por Google Drive for Desktop en esta PC.</p><div className="responsive-table"><table><thead><tr><th>Archivo</th><th>Fecha</th><th>Tamaño</th></tr></thead><tbody>{backups.map((backup) => <tr key={backup.filename}><td>{backup.filename}</td><td>{new Date(backup.createdAt).toLocaleString("es-PE")}</td><td>{(backup.size / 1024 / 1024).toFixed(2)} MB</td></tr>)}</tbody></table></div></section>}
 
       {notice && <p className="notice" role="status">{notice}</p>}
-      {closeReport && <article className="print-sheet print-report"><h1>CIERRE DE CAJA · REPORTE Z</h1><p>Turno #{(closeReport.turno as { id: number }).id} · {new Date((closeReport.turno as { fechaCierre: string }).fechaCierre).toLocaleString("es-PE")}</p>{Object.entries(closeReport.resumen as Record<string, unknown>).map(([key, value]) => <p key={key}>{key}: {typeof value === "object" ? JSON.stringify(value) : String(value)}</p>)}</article>}
+      {closeReport && <PrintableCashReport report={closeReport} />}
       {saleToCancel !== undefined && <SupervisorPinModal onClose={() => setSaleToCancel(undefined)} onAuthorized={({ pin, motivo }) => void cancelSale(saleToCancel, pin, motivo)} />}
       {printSale && <PrintableNotaVenta sale={printSale.sale} organization={printSale.organization} />}
     </div>

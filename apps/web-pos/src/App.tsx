@@ -31,7 +31,10 @@ export function App() {
       return;
     }
     api<{ user: PublicUser }>("/api/auth/me")
-      .then(({ user: current }) => setUser(current))
+      .then(({ user: current }) => {
+        setUser(current);
+        if (current.rol.codigo === "COCINA") setPage("kds");
+      })
       .catch(() => {
         setToken(null);
         setStartupError("La sesión anterior venció. Ingresa de nuevo.");
@@ -47,8 +50,13 @@ export function App() {
     setPage("home");
   }
 
+  function selectUser(nextUser: PublicUser) {
+    setUser(nextUser);
+    setPage(nextUser.rol.codigo === "COCINA" ? "kds" : "home");
+  }
+
   if (checking) return <div className="loading-screen">Conectando con La Red…</div>;
-  if (!user) return <><AuthScreen onLogin={setUser} />{startupError && <p className="startup-error" role="status">{startupError}</p>}</>;
+  if (!user) return <><AuthScreen onLogin={selectUser} />{startupError && <p className="startup-error" role="status">{startupError}</p>}</>;
 
   const pageContent = {
     home: <HomePage user={user} onPage={setPage} />,
@@ -58,7 +66,8 @@ export function App() {
     roles: <RolesPage />,
     settings: <SettingsPage user={user} />,
     operations: <OperationsPage user={user} />,
-    pos: <PosPage user={user} />,
+    pos: <PosPage user={user} onOpenCash={() => setPage("operations")} />,
+    kds: <CocinaPage />,
   }[page];
 
   return (
@@ -72,7 +81,7 @@ export function App() {
       onLogout={signOut}
     >
       {pageContent}
-      {switchPinOpen && <PinLoginModal onClose={() => setSwitchPinOpen(false)} onLogin={(nextUser) => { setUser(nextUser); setPage("home"); setSwitchPinOpen(false); }} />}
+      {switchPinOpen && <PinLoginModal onClose={() => setSwitchPinOpen(false)} onLogin={(nextUser) => { selectUser(nextUser); setSwitchPinOpen(false); }} />}
     </Shell>
   );
 }

@@ -145,6 +145,14 @@ export async function registerSalesRoutes(app: FastifyInstance) {
           version: { increment: 1 },
         },
       });
+      await tx.auditoriaEvento.create({
+        data: {
+          usuarioId: request.currentUser!.id,
+          accion: "ENVASE_EXTRA",
+          entidad: "ORDEN",
+          detalleJson: { ordenId: id, monto: body.monto.toFixed(2) },
+        },
+      });
       return updated;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
   });
@@ -211,7 +219,7 @@ export async function registerSalesRoutes(app: FastifyInstance) {
       version: z.number().int().positive(),
       monto: moneySchema.optional(),
       lineas: z.array(z.object({ ordenDetalleId: idSchema, cantidad: z.number().int().positive().max(99) })).max(100).optional(),
-      pagos: z.array(paymentSchema).min(1).max(6),
+      pagos: z.array(paymentSchema).max(6),
     }).parse(request.body);
     const operator = request.currentUser!;
     const result = await app.prisma.$transaction(async (tx) => {
@@ -221,7 +229,8 @@ export async function registerSalesRoutes(app: FastifyInstance) {
       const shift = await currentOpenShift(tx);
       const priorPaid = await paidAmount(tx, order.id);
       const outstanding = Prisma.Decimal.max(order.total.minus(priorPaid), 0);
-      if (outstanding.isZero()) throw new HttpError("La orden ya está pagada.", 409);
+      const freeCourtesy = order.total.isZero() && order.descuentoMonto.greaterThan(0);
+      if (outstanding.isZero() && !freeCourtesy) throw new HttpError("La orden ya está pagada.", 409);
 
       const availableLines = await remainingLines(tx, order.id);
       let selected: typeof availableLines;
@@ -256,7 +265,7 @@ export async function registerSalesRoutes(app: FastifyInstance) {
         if (!isAllRemaining && expected.isZero()) throw new HttpError("Los ítems seleccionados no tienen saldo por cobrar.", 409);
       } else {
         expected = body.monto === undefined ? outstanding : decimal(body.monto);
-        if (expected.lessThanOrEqualTo(0) || expected.greaterThan(outstanding)) {
+        if (expected.lessThan(0) || expected.equals(0) && !freeCourtesy || expected.greaterThan(outstanding)) {
           throw new HttpError("El monto a cobrar supera el saldo pendiente o es cero.", 400);
         }
         selected = expected.equals(outstanding) ? availableLines : [];

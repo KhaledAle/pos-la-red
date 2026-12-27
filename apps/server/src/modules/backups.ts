@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
-import { mkdir, readdir, rm, stat } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { link, mkdir, open, readdir, rm, stat } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { createGzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
@@ -8,9 +8,12 @@ import type { FastifyInstance } from "fastify";
 
 let activeBackup: Promise<{ filename: string; size: number; createdAt: Date }> | undefined;
 
-function backupFilename(date: Date) {
+const backupPattern = /^lared_pos_\d{4}-\d{2}-\d{2}_\d{4}(?:_\d{2})?\.sql\.gz$/;
+
+function backupFilename(date: Date, collision = 0) {
   const pad = (value: number) => String(value).padStart(2, "0");
-  return `lared_pos_${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}.sql.gz`;
+  const suffix = collision ? `_${pad(collision)}` : "";
+  return `lared_pos_${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}_${pad(date.getHours())}${pad(date.getMinutes())}${suffix}.sql.gz`;
 }
 
 function parseDatabaseUrl(raw: string) {
@@ -29,7 +32,7 @@ function parseDatabaseUrl(raw: string) {
 
 async function pruneBackups(folder: string) {
   const files = (await readdir(folder))
-    .filter((name) => /^lared_pos_\d{4}-\d{2}-\d{2}_\d{4}\.sql\.gz$/.test(name))
+    .filter((name) => backupPattern.test(name))
     .sort()
     .reverse();
   const keep = new Set(files.slice(0, 30));
@@ -56,8 +59,10 @@ async function createBackup(app: FastifyInstance) {
   if (!databaseUrl) throw new Error("DATABASE_URL no está configurado; no se puede ejecutar pg_dump.");
   const database = parseDatabaseUrl(databaseUrl);
   await mkdir(folder, { recursive: true });
-  const filename = backupFilename(new Date());
-  const output = join(folder, filename);
+  const timestamp = new Date();
+  let finalFilename = "";
+  const temporary = join(folder, `.lared_pos_${process.pid}_${randomUUID()}.partial`);
+  const handle = await open(temporary, "wx");
   const child = spawn(process.env.PG_DUMP_PATH || "pg_dump", [
     "--no-owner",
     "--no-privileges",
@@ -81,17 +86,46 @@ async function createBackup(app: FastifyInstance) {
       else rejectExit(new Error(`pg_dump terminó con código ${String(code)}${signal ? ` (${signal})` : ""}: ${stderr.trim()}`));
     });
   });
+  let outputStream: ReturnType<typeof handle.createWriteStream> | undefined;
+  let handleClosed = false;
   try {
+    outputStream = handle.createWriteStream({ autoClose: true });
     await Promise.all([
-      pipeline(child.stdout!, createGzip(), createWriteStream(output, { flags: "wx" })),
+      pipeline(child.stdout!, createGzip(), outputStream),
       exited,
     ]);
+    handleClosed = true;
+    for (let collision = 0; collision < 100; collision += 1) {
+      const candidate = backupFilename(timestamp, collision);
+      try {
+        await link(temporary, join(folder, candidate));
+        finalFilename = candidate;
+        break;
+      } catch (error) {
+        if (error && typeof error === "object" && "code" in error && error.code === "EEXIST") continue;
+        throw error;
+      }
+    }
+    if (!finalFilename) throw new Error("No se pudo reservar un nombre único para el archivo de respaldo.");
+    await rm(temporary);
     await pruneBackups(folder);
-    const file = await stat(output);
-    app.log.info({ filename, size: file.size }, "Copia de PostgreSQL creada.");
-    return { filename, size: file.size, createdAt: file.mtime };
+    const file = await stat(join(folder, finalFilename));
+    app.log.info({ filename: finalFilename, size: file.size }, "Copia de PostgreSQL creada.");
+    return { filename: finalFilename, size: file.size, createdAt: file.mtime };
   } catch (error) {
-    await rm(output, { force: true });
+    if (child.exitCode === null && child.signalCode === null) {
+      child.kill();
+      await new Promise<void>((resolveExit) => child.once("close", () => resolveExit()));
+    }
+    if (outputStream && !outputStream.destroyed) outputStream.destroy();
+    if (!handleClosed) {
+      try {
+        await handle.close();
+      } catch (closeError) {
+        app.log.error(closeError, "No se pudo cerrar el archivo temporal del backup.");
+      }
+    }
+    await rm(temporary, { force: true });
     throw error;
   }
 }
@@ -121,7 +155,7 @@ export async function registerBackupRoutes(app: FastifyInstance) {
     await mkdir(folder, { recursive: true });
     const entries = await readdir(folder);
     const backups = await Promise.all(entries
-      .filter((name) => /^lared_pos_\d{4}-\d{2}-\d{2}_\d{4}\.sql\.gz$/.test(name))
+      .filter((name) => backupPattern.test(name))
       .map(async (filename) => {
         const file = await stat(join(folder, filename));
         return { filename, size: file.size, createdAt: file.mtime };

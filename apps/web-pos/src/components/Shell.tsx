@@ -1,17 +1,18 @@
 import { useState } from "react";
 import {
   LayoutDashboard, Map, Moon, Package, Settings, Shield, Sun, Users, ShoppingCart,
-  LogOut, PanelLeftClose, PanelLeftOpen, KeyRound, Wallet, type LucideIcon,
+  LogOut, PanelLeftClose, PanelLeftOpen, KeyRound, Wallet, ChefHat, type LucideIcon,
 } from "lucide-react";
 import type { PublicUser } from "@lared/shared";
 
-export type PageId = "home" | "pos" | "floors" | "catalog" | "users" | "roles" | "settings" | "operations";
+export type PageId = "home" | "pos" | "floors" | "catalog" | "kds" | "users" | "roles" | "settings" | "operations";
 
 const navigation: Array<{ id: PageId; label: string; icon: LucideIcon; permission?: string }> = [
   { id: "home", label: "Inicio", icon: LayoutDashboard, permission: "dashboard:view" },
   { id: "pos", label: "POS y pedidos", icon: ShoppingCart, permission: "orders:view" },
   { id: "floors", label: "Salón y mesas", icon: Map, permission: "floor:view" },
   { id: "catalog", label: "Carta y disponibilidad", icon: Package, permission: "catalog:view" },
+  { id: "kds", label: "Cocina (KDS)", icon: ChefHat, permission: "kds:view" },
   { id: "users", label: "Usuarios", icon: Users, permission: "users:manage" },
   { id: "roles", label: "Roles y permisos", icon: Shield, permission: "roles:manage" },
   { id: "settings", label: "Configuración", icon: Settings, permission: "organization:manage" },

@@ -8,7 +8,7 @@ const idSchema = z.coerce.number().int().positive();
 const moneySchema = z.coerce.number().finite().min(0).max(99999999.99);
 const denominations = [200, 100, 50, 20, 10, 5, 2, 1, 0.5, 0.2, 0.1] as const;
 type Summary = {
-  turno: { id: number; fechaApertura: Date; montoInicial: Prisma.Decimal };
+  turno: { id: number; fechaApertura: Date; montoInicial: Prisma.Decimal; usuario: { nombre: string } };
   ventasTotales: Prisma.Decimal;
   efectivoVentas: Prisma.Decimal;
   efectivoEsperado: Prisma.Decimal;
@@ -29,7 +29,10 @@ function operatorId(request: FastifyRequest) {
 }
 
 async function findSummary(tx: Prisma.TransactionClient, shiftId: number): Promise<Summary> {
-  const shift = await tx.turnoCaja.findUnique({ where: { id: shiftId } });
+  const shift = await tx.turnoCaja.findUnique({
+    where: { id: shiftId },
+    include: { usuario: { select: { nombre: true } } },
+  });
   if (!shift) throw new HttpError("Turno de caja no encontrado.", 404);
   const [sales, methods, movements] = await Promise.all([
     tx.ventaDocumento.aggregate({
@@ -55,7 +58,12 @@ async function findSummary(tx: Prisma.TransactionClient, shiftId: number): Promi
   const egreso = movements.find((movement) => movement.tipo === "EGRESO")?._sum.monto ?? new Prisma.Decimal(0);
   const efectivo = paymentTotals.EFECTIVO;
   return {
-    turno: { id: shift.id, fechaApertura: shift.fechaApertura, montoInicial: shift.montoInicial },
+    turno: {
+      id: shift.id,
+      fechaApertura: shift.fechaApertura,
+      montoInicial: shift.montoInicial,
+      usuario: shift.usuario,
+    },
     ventasTotales: sales._sum.total ?? new Prisma.Decimal(0),
     efectivoVentas: efectivo,
     efectivoEsperado: shift.montoInicial.plus(efectivo).plus(ingreso).minus(egreso),
@@ -65,7 +73,24 @@ async function findSummary(tx: Prisma.TransactionClient, shiftId: number): Promi
   };
 }
 
+function auditAmount(detail: Prisma.JsonValue, key: string) {
+  if (!detail || typeof detail !== "object" || Array.isArray(detail)) return new Prisma.Decimal(0);
+  const value = detail[key];
+  if (typeof value !== "string" && typeof value !== "number") return new Prisma.Decimal(0);
+  return new Prisma.Decimal(value);
+}
+
 export async function registerCashShiftRoutes(app: FastifyInstance) {
+  app.get("/api/cash-shifts/status", {
+    preHandler: app.authenticate,
+  }, async () => {
+    const shift = await app.prisma.turnoCaja.findFirst({
+      where: { estado: "ABIERTO" },
+      select: { id: true },
+    });
+    return { abierto: Boolean(shift) };
+  });
+
   app.get("/api/cash-shifts/current", {
     preHandler: [app.authenticate, app.authorize("cash:manage")],
   }, async () => app.prisma.turnoCaja.findFirst({
@@ -165,8 +190,12 @@ export async function registerCashShiftRoutes(app: FastifyInstance) {
       (total, [denomination, count]) => total.plus(new Prisma.Decimal(denomination).mul(count)),
       new Prisma.Decimal(0),
     );
+    const closedAt = new Date();
     const result = await app.prisma.$transaction(async (tx) => {
-      const shift = await tx.turnoCaja.findUnique({ where: { id } });
+      const shift = await tx.turnoCaja.findUnique({
+        where: { id },
+        include: { usuario: { select: { nombre: true } } },
+      });
       if (!shift || shift.estado !== "ABIERTO") throw new HttpError("El turno no está abierto.", 409);
       const summary = await findSummary(tx, id);
       const difference = declared.minus(summary.efectivoEsperado);
@@ -174,7 +203,7 @@ export async function registerCashShiftRoutes(app: FastifyInstance) {
         where: { id },
         data: {
           estado: "CERRADO",
-          fechaCierre: new Date(),
+          fechaCierre: closedAt,
           efectivoEsperado: summary.efectivoEsperado,
           efectivoDeclarado: declared,
           diferencia: difference,
@@ -182,38 +211,93 @@ export async function registerCashShiftRoutes(app: FastifyInstance) {
           plinTotal: summary.pagos.PLIN,
           tarjetaTotal: (summary.pagos.VISA ?? new Prisma.Decimal(0)).plus(summary.pagos.MASTERCARD ?? new Prisma.Decimal(0)),
         },
+        include: { usuario: { select: { nombre: true } } },
       });
       const shiftOrders = await tx.orden.findMany({
         where: { turnoId: id },
-        select: { id: true, costoEnvaseExtra: true },
+        select: { id: true },
       });
-      const orderIds = shiftOrders.map(({ id: orderId }) => orderId);
-      const [manualItems, alerts] = await Promise.all([
-        tx.ordenDetalle.aggregate({
-          where: { ordenId: { in: orderIds }, esPersonalizado: true, estadoItem: { not: "ANULADO" } },
-          _sum: { cantidad: true, precioUnitSnap: true },
+      const shiftSales = await tx.ventaDocumento.findMany({
+        where: { turnoId: id },
+        select: { ordenId: true },
+      });
+      const orderIds = [...new Set([
+        ...shiftOrders.map(({ id: orderId }) => orderId),
+        ...shiftSales.map(({ ordenId }) => ordenId),
+      ])];
+      const [salesCount, cancelledSales, manualItems, cashMovements, auditEvents, discountEvents, extraEvents] = await Promise.all([
+        tx.ventaDocumento.count({ where: { turnoId: id, estadoSunat: { not: "ANULADO" } } }),
+        tx.ventaDocumento.aggregate({
+          where: { turnoId: id, estadoSunat: "ANULADO" },
+          _count: { _all: true },
+          _sum: { total: true },
         }),
-        tx.auditoriaEvento.count({
+        tx.ordenDetalle.findMany({
+          where: { ordenId: { in: orderIds }, esPersonalizado: true, estadoItem: { not: "ANULADO" } },
+          select: { cantidad: true, precioUnitSnap: true },
+        }),
+        tx.movimientoCaja.findMany({
+          where: { turnoId: id },
+          orderBy: { createdAt: "asc" },
+          select: { createdAt: true, tipo: true, concepto: true, monto: true },
+        }),
+        tx.auditoriaEvento.findMany({
           where: {
-            createdAt: { gte: shift.fechaApertura, lte: new Date() },
+            entidad: "ORDEN_DETALLE",
+            createdAt: { gte: shift.fechaApertura, lte: closedAt },
             accion: { in: ["MODIFICAR_ITEM", "ANULAR_ITEM"] },
           },
+          select: { accion: true },
+        }),
+        tx.auditoriaEvento.findMany({
+          where: {
+            entidad: "ORDEN",
+            createdAt: { gte: shift.fechaApertura, lte: closedAt },
+            accion: { in: ["DESCUENTO", "CORTESIA"] },
+          },
+          select: { detalleJson: true },
+        }),
+        tx.auditoriaEvento.findMany({
+          where: {
+            entidad: "ORDEN",
+            accion: "ENVASE_EXTRA",
+            createdAt: { gte: shift.fechaApertura, lte: closedAt },
+          },
+          select: { detalleJson: true },
         }),
       ]);
-      const extraContainers = shiftOrders.reduce((sum, order) => sum.plus(order.costoEnvaseExtra), new Prisma.Decimal(0));
+      const manualItemCount = manualItems.reduce((sum, item) => sum + item.cantidad, 0);
+      const manualItemTotal = manualItems.reduce(
+        (sum, item) => sum.plus(item.precioUnitSnap.mul(item.cantidad)),
+        new Prisma.Decimal(0),
+      );
+      const discounts = discountEvents.reduce((sum, event) => sum.plus(auditAmount(event.detalleJson, "descuento")), new Prisma.Decimal(0));
+      const extraContainerTotal = extraEvents.reduce((sum, event) => sum.plus(auditAmount(event.detalleJson, "monto")), new Prisma.Decimal(0));
       const report = {
         turno: closed,
         resumen: {
-          ventasTotales: summary.ventasTotales,
-          efectivoEsperado: summary.efectivoEsperado,
-          efectivoDeclarado: declared,
-          diferencia: difference,
-          pagos: summary.pagos,
-          ingresos: summary.ingresos,
-          egresos: summary.egresos,
-          itemsVentaLibre: manualItems._sum.cantidad ?? 0,
-          modificacionesAnulaciones: alerts,
-          envasesExtra: extraContainers,
+          notasEmitidas: salesCount,
+          ventasTotales: summary.ventasTotales.toFixed(2),
+          descuentos: discounts.toFixed(2),
+          ventasAnuladas: cancelledSales._count._all,
+          montoAnulado: (cancelledSales._sum.total ?? new Prisma.Decimal(0)).toFixed(2),
+          pagos: Object.fromEntries(Object.entries(summary.pagos).map(([method, amount]) => [method, amount.toFixed(2)])),
+          efectivoEsperado: summary.efectivoEsperado.toFixed(2),
+          efectivoDeclarado: declared.toFixed(2),
+          diferencia: difference.toFixed(2),
+          ingresos: summary.ingresos.toFixed(2),
+          egresos: summary.egresos.toFixed(2),
+          movimientosCaja: cashMovements.map((movement) => ({
+            createdAt: movement.createdAt,
+            tipo: movement.tipo,
+            concepto: movement.concepto,
+            monto: movement.monto.toFixed(2),
+          })),
+          ventaLibreCantidad: manualItemCount,
+          ventaLibreTotal: manualItemTotal.toFixed(2),
+          modificacionesAnulaciones: auditEvents.length,
+          envasesExtraCantidad: extraEvents.length,
+          envasesExtraTotal: extraContainerTotal.toFixed(2),
         },
       };
       await tx.auditoriaEvento.create({

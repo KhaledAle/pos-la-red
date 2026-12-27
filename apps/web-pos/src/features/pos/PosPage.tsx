@@ -248,7 +248,7 @@ function ItemActionModal({
   );
 }
 
-export function PosPage({ user }: { user: PublicUser }) {
+export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: () => void }) {
   const [sites, setSites] = useState<Site[]>([]);
   const [orders, setOrders] = useState<ActiveOrder[]>([]);
   const [products, setProducts] = useState<CatalogProduct[]>([]);
@@ -263,6 +263,7 @@ export function PosPage({ user }: { user: PublicUser }) {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [showNewOrder, setShowNewOrder] = useState(false);
+  const [cashOpen, setCashOpen] = useState<boolean>();
   const [newOrderForm, setNewOrderForm] = useState<NewOrderForm>(blankNewOrder);
   const [manualOpen, setManualOpen] = useState(false);
   const [comboProduct, setComboProduct] = useState<CatalogProduct>();
@@ -297,13 +298,14 @@ export function PosPage({ user }: { user: PublicUser }) {
 
   async function loadData() {
     try {
-      const [siteData, orderData, productData, categoryData, groupData, noteData] = await Promise.all([
+      const [siteData, orderData, productData, categoryData, groupData, noteData, cashStatus] = await Promise.all([
         api<Site[]>("/api/sedes"),
         api<ActiveOrder[]>("/api/orders/active"),
         api<CatalogProduct[]>("/api/products"),
         api<Category[]>("/api/categories"),
         api<ModifierGroup[]>("/api/modifiers"),
         api<QuickNote[]>("/api/quick-notes"),
+        api<{ abierto: boolean }>("/api/cash-shifts/status"),
       ]);
       setSites(siteData);
       setOrders(orderData);
@@ -311,6 +313,7 @@ export function PosPage({ user }: { user: PublicUser }) {
       setCategories(categoryData);
       setGroups(groupData);
       setNotes(noteData);
+      setCashOpen(cashStatus.abierto);
       if (typeof tab === "number" && !siteData.flatMap((site) => site.pisos).some((item) => item.id === tab)) {
         setTab(siteData[0]?.pisos[0]?.id ?? "PARA_LLEVAR");
       }
@@ -398,6 +401,10 @@ export function PosPage({ user }: { user: PublicUser }) {
       setSelectedOrderId(existing.id);
       return;
     }
+    if (cashOpen !== true) {
+      setNotice("Debes abrir un turno de caja antes de registrar pedidos.");
+      return;
+    }
     setBusy(true);
     try {
       const created = await api<ActiveOrder>("/api/orders", {
@@ -417,6 +424,10 @@ export function PosPage({ user }: { user: PublicUser }) {
   }
 
   async function createNonTableOrder() {
+    if (cashOpen !== true) {
+      setNotice("Debes abrir un turno de caja antes de registrar pedidos.");
+      return;
+    }
     setBusy(true);
     try {
       const body = newOrderForm.tipo === "PARA_LLEVAR"
@@ -692,7 +703,7 @@ export function PosPage({ user }: { user: PublicUser }) {
           gridRow: `${table.posY + 1} / span ${table.alto}`,
         }}
         onClick={() => active ? setSelectedOrderId(active.id) : void createTableOrder(table.id)}
-        disabled={busy}
+        disabled={busy || (!active && cashOpen !== true)}
         aria-label={`${table.codigo}${active ? ` ocupada, ${price(active.total)}` : " libre"}`}
       >
         <strong>{table.codigo}</strong>
@@ -740,6 +751,11 @@ export function PosPage({ user }: { user: PublicUser }) {
         </div>
       </header>
 
+      {cashOpen === false && <section className="cash-closed-banner" role="alert">
+        <strong>Caja cerrada — Abre un turno de caja para tomar pedidos en mesas, para llevar o delivery.</strong>
+        {user.permisos.includes("cash:manage") && <button className="button button-primary" onClick={onOpenCash}>Abrir caja ahora</button>}
+      </section>}
+
       <nav className="pos-tabs" aria-label="Salón y tipos de orden">
         {allFloors.map((item) => (
           <button className={`pos-tab ${tab === item.id ? "active" : ""}`} key={item.id} onClick={() => setTab(item.id)}>{item.nombre}</button>
@@ -780,7 +796,7 @@ export function PosPage({ user }: { user: PublicUser }) {
         <section className="pos-floor-panel">
           <div className="panel-heading">
             <div><p className="eyebrow">Órdenes activas</p><h2>{tab === "PARA_LLEVAR" ? "Para llevar" : "Delivery"}</h2></div>
-            <button className="button button-primary" onClick={() => {
+            <button className="button button-primary" disabled={cashOpen !== true} onClick={() => {
               const nextType = tab === "DELIVERY" ? "DELIVERY" : "PARA_LLEVAR";
               setNewOrderForm({ ...blankNewOrder, tipo: nextType });
               setShowNewOrder(true);

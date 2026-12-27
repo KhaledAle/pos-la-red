@@ -270,6 +270,18 @@ export async function registerOrderRoutes(app: FastifyInstance) {
     }).parse(request.body);
     const operator = currentOperator(request);
     const code = await app.prisma.$transaction(async (tx) => {
+      const shift = await tx.turnoCaja.findFirst({
+        where: { estado: "ABIERTO" },
+        orderBy: { fechaApertura: "desc" },
+        select: { id: true },
+      });
+      if (!shift) {
+        throw new HttpError(
+          "Debes abrir un turno de caja antes de registrar pedidos.",
+          409,
+          "CAJA_CERRADA",
+        );
+      }
       const lastOrder = await tx.orden.findFirst({
         orderBy: { id: "desc" },
         select: { id: true },
@@ -288,6 +300,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           tipo: body.tipo,
           mesaPrincipalId: body.mesaPrincipalId,
           usuarioId: operator.id,
+          turnoId: shift.id,
           clienteNombre: body.clienteNombre || null,
           clienteTel: body.clienteTel || null,
           direccionDelivery: body.direccionDelivery || null,

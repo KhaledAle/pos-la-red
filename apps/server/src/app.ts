@@ -162,7 +162,10 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       }
     }
     if (error instanceof HttpError) {
-      return reply.code(error.statusCode).send({ message: error.message });
+      return reply.code(error.statusCode).send({
+        ...(error.code ? { code: error.code } : {}),
+        message: error.message,
+      });
     }
     app.log.error(error);
     return reply.code(500).send({ message: "Ocurrió un error interno." });

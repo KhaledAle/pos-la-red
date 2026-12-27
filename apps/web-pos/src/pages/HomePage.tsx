@@ -58,6 +58,7 @@ export function HomePage({ user, onPage }: Props) {
 
   const cards = [
     { title: "POS y pedidos", detail: "Salón, rondas y comandas", icon: ShoppingCart, page: "pos" as const, permission: "orders:view" },
+    { title: "Cocina (KDS)", detail: "Comandas activas y preparación", icon: Package, page: "kds" as const, permission: "kds:view" },
     { title: "Carta y disponibilidad", detail: `${summary?.products ?? "—"} productos · ${summary?.categories ?? "—"} categorías`, icon: Package, page: "catalog" as const, permission: "catalog:view" },
     { title: "Salón y distribución", detail: `${summary?.floors ?? "—"} pisos configurados`, icon: Map, page: "floors" as const, permission: "floor:view" },
     { title: "Equipo", detail: user.rol.nombre, icon: Users, page: "users" as const, permission: "users:manage" },
@@ -72,6 +73,12 @@ export function HomePage({ user, onPage }: Props) {
           <h1>Hola, {user.nombre}</h1>
         </div>
       </section>
+
+      {user.rol.codigo === "COCINA" && user.permisos.includes("kds:view") && (
+        <button className="button button-primary full-width" onClick={() => onPage("kds")}>
+          Abrir Comandas de Cocina (KDS)
+        </button>
+      )}
 
       {summary && !summary.onboardingCompleto && user.permisos.includes("organization:manage") && (
         <section className="setup-card">

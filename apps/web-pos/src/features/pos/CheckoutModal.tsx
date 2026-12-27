@@ -13,9 +13,11 @@ export type Sale = {
   orden: { codigoCorto: string };
 };
 export type Organization = { nombreComercial: string; direccion: string; telefono: string; pieTicket: string };
-type Payment = { metodo: string; monto: string; recibido: string; nroOperacion: string };
+type Payment = { metodo: string; monto: string; recibido: string; recibidoManual: boolean; nroOperacion: string };
+type CheckoutMode = "full" | "items" | "equal";
 const methods = ["EFECTIVO", "YAPE", "PLIN", "VISA", "MASTERCARD", "TRANSFERENCIA"];
 const money = (value: string | number) => Number(value).toFixed(2);
+const round2 = (value: number) => Math.round((value + Number.EPSILON) * 100) / 100;
 const itemName = (item: OrderItem) => item.producto?.nombre ?? item.nombrePersonalizado ?? "Ítem";
 
 export function PrintableNotaVenta({ sale, organization }: { sale: Sale; organization: Organization }) {
@@ -59,13 +61,14 @@ export function CheckoutModal({
 }) {
   const [saleHistory, setSaleHistory] = useState<Sale[]>([]);
   const [selected, setSelected] = useState<Record<number, number>>({});
+  const [checkoutMode, setCheckoutMode] = useState<CheckoutMode>("full");
   const [splitCount, setSplitCount] = useState("");
   const [splitAmount, setSplitAmount] = useState("");
   const [extraAmount, setExtraAmount] = useState("1.00");
   const [discountType, setDiscountType] = useState<"PORCENTAJE" | "MONTO" | "CORTESIA">("PORCENTAJE");
   const [discountValue, setDiscountValue] = useState("10");
   const [showSupervisor, setShowSupervisor] = useState(false);
-  const [payments, setPayments] = useState<Payment[]>([{ metodo: "EFECTIVO", monto: money(order.total), recibido: money(order.total), nroOperacion: "" }]);
+  const [payments, setPayments] = useState<Payment[]>([{ metodo: "EFECTIVO", monto: money(order.total), recibido: money(order.total), recibidoManual: false, nroOperacion: "" }]);
   const [organization, setOrganization] = useState<Organization>({ nombreComercial: "Marisquería La Red", direccion: "", telefono: "", pieTicket: "¡Gracias por su preferencia!" });
   const [cashOpen, setCashOpen] = useState<boolean>();
   const [notice, setNotice] = useState("");
@@ -93,33 +96,67 @@ export function CheckoutModal({
   const availableItems = items.map((item) => ({ ...item, available: Math.max(0, item.cantidad - (paidQuantities.get(item.id) ?? 0)) }))
     .filter((item) => item.available > 0);
   const paidTotal = saleHistory.filter((sale) => sale.estadoSunat !== "ANULADO").reduce((sum, sale) => sum + Number(sale.total), 0);
-  const outstanding = Math.max(0, Number(order.total) - paidTotal);
+  const outstanding = round2(Math.max(0, Number(order.total) - paidTotal));
   const selectedItems = availableItems.filter((item) => (selected[item.id] ?? 0) > 0);
   const allSelected = selectedItems.length === availableItems.length
     && selectedItems.every((item) => (selected[item.id] ?? 0) === item.available);
   const lineGross = selectedItems.reduce((sum, item) => sum + Number(item.precioUnitSnap) * (selected[item.id] ?? 0), 0);
   const allLinesGross = availableItems.reduce((sum, item) => sum + Number(item.precioUnitSnap) * item.available, 0);
-  const selectionDue = !selectedItems.length ? outstanding
+  const selectionDue = !selectedItems.length ? 0
     : allSelected ? outstanding
-      : Math.max(0, lineGross - (allLinesGross ? Number(order.descuentoMonto) * lineGross / allLinesGross : 0));
-  const amountDue = splitAmount ? Math.min(Number(splitAmount), outstanding) : selectionDue;
-  const paymentsTotal = payments.reduce((sum, payment) => sum + Number(payment.monto || 0), 0);
+      : round2(Math.max(0, lineGross - (allLinesGross ? Number(order.descuentoMonto) * lineGross / allLinesGross : 0)));
+  const amountDue = round2(Math.min(
+    checkoutMode === "items" ? selectionDue : checkoutMode === "equal" ? Number(splitAmount || 0) : outstanding,
+    outstanding,
+  ));
+  const freeCourtesy = Number(order.total) === 0 && Number(order.descuentoMonto) > 0;
+  const paymentRows = payments.map((payment, index) => {
+    const amount = payments.length === 1 ? amountDue : Number(payment.monto || 0);
+    const received = payment.recibidoManual ? Number(payment.recibido || 0) : amount;
+    return { ...payment, index, amount: round2(amount), received: round2(received) };
+  });
+  const paymentsTotal = round2(paymentRows.reduce((sum, payment) => sum + payment.amount, 0));
+  const shortCashPayment = paymentRows.find((payment) => payment.metodo === "EFECTIVO" && payment.received < payment.amount);
+  const difference = round2(paymentsTotal - amountDue);
+  const plateSubtotal = items.reduce((sum, item) => sum + Number(item.precioUnitSnap) * item.cantidad, 0);
+  const extraCharges = Number(order.costoEnvase) + Number(order.costoEnvaseExtra) + Number(order.costoDelivery);
 
   function replacePayment(index: number, patch: Partial<Payment>) {
     setPayments((current) => current.map((payment, itemIndex) => itemIndex === index ? { ...payment, ...patch } : payment));
   }
 
+  function changePaymentAmount(index: number, value: string) {
+    setPayments((current) => {
+      const next = current.map((payment, itemIndex) => itemIndex === index ? { ...payment, monto: value } : payment);
+      if (next.length > 1) {
+        const balanceIndex = index === next.length - 1 ? 0 : next.length - 1;
+        const others = next.reduce((sum, payment, itemIndex) => itemIndex === balanceIndex ? sum : sum + Number(payment.monto || 0), 0);
+        next[balanceIndex] = { ...next[balanceIndex]!, monto: money(Math.max(0, round2(amountDue - others))) };
+      }
+      return next;
+    });
+  }
+
   function addPayment() {
     if (payments.length >= 6) return;
-    const remaining = Math.max(0, amountDue - paymentsTotal);
-    setPayments((current) => [...current, { metodo: "YAPE", monto: money(remaining), recibido: money(remaining), nroOperacion: "" }]);
+    setPayments((current) => [
+      ...current.map((payment, index) => index === 0 && current.length === 1 ? { ...payment, monto: money(amountDue) } : payment),
+      { metodo: "YAPE", monto: "0.00", recibido: "0.00", recibidoManual: false, nroOperacion: "" },
+    ]);
+  }
+
+  function completePaymentBalance() {
+    if (payments.length < 2) return;
+    const others = payments.slice(0, -1).reduce((sum, payment) => sum + Number(payment.monto || 0), 0);
+    changePaymentAmount(payments.length - 1, money(Math.max(0, round2(amountDue - others))));
   }
 
   function setEqualSplit() {
     const people = Math.max(2, Math.floor(Number(splitCount) || 2));
     setSplitCount(String(people));
-    setSplitAmount(money(Math.floor((outstanding / people) * 100) / 100));
+    setSplitAmount(money(round2(Math.floor((outstanding / people) * 100) / 100)));
     setSelected({});
+    setCheckoutMode("equal");
   }
 
   async function addExtraContainer() {
@@ -165,8 +202,17 @@ export function CheckoutModal({
       setNotice("Abre un turno de caja antes de cobrar.");
       return;
     }
-    if (Math.abs(paymentsTotal - amountDue) >= 0.005) {
-      setNotice(`Los pagos deben sumar S/ ${money(amountDue)}.`);
+    if (amountDue <= 0 && !freeCourtesy) {
+      setNotice("El total a cobrar debe ser mayor que cero.");
+      return;
+    }
+    if (shortCashPayment) {
+      const missing = round2(shortCashPayment.amount - shortCashPayment.received);
+      setNotice(`El monto recibido (S/ ${money(shortCashPayment.received)}) no cubre el monto en efectivo a cobrar (S/ ${money(shortCashPayment.amount)}). Faltan S/ ${money(missing)}.`);
+      return;
+    }
+    if (Math.abs(difference) >= 0.01) {
+      setNotice(`La suma de medios de pago (S/ ${money(paymentsTotal)}) debe coincidir exactamente con el total a cobrar (S/ ${money(amountDue)}). Diferencia: S/ ${money(Math.abs(difference))}.`);
       return;
     }
     setBusy(true);
@@ -176,13 +222,13 @@ export function CheckoutModal({
         body: JSON.stringify({
           ordenId: order.id,
           version: order.version,
-          ...(selectedItems.length && !splitAmount
+          ...(checkoutMode === "items" && selectedItems.length
             ? { lineas: selectedItems.map((item) => ({ ordenDetalleId: item.id, cantidad: selected[item.id]! })) }
             : { monto: amountDue }),
-          pagos: payments.map((payment) => ({
+          pagos: freeCourtesy ? [] : paymentRows.map((payment) => ({
             metodo: payment.metodo,
-            monto: Number(payment.monto),
-            ...(payment.metodo === "EFECTIVO" ? { recibido: Number(payment.recibido || payment.monto) } : {}),
+            monto: payment.amount,
+            ...(payment.metodo === "EFECTIVO" ? { recibido: payment.received } : {}),
             ...(payment.nroOperacion ? { nroOperacion: payment.nroOperacion } : {}),
           })),
         }),
@@ -199,24 +245,58 @@ export function CheckoutModal({
       <section className="modal-card checkout-modal" role="dialog" aria-modal="true" aria-labelledby="checkout-title">
         <div className="panel-heading"><div><p className="eyebrow">{order.codigoCorto} · Saldo S/ {money(outstanding)}</p><h2 id="checkout-title">Cobro y división de cuenta</h2></div><button className="icon-button" aria-label="Cerrar cobro" onClick={onClose}><X /></button></div>
         {cashOpen === false && <p className="form-error">No existe un turno de caja abierto. Abre Caja antes de continuar con el cobro.</p>}
-        <section className="checkout-extra"><label>Monto de envase / táper extra<input type="number" min="0.01" step="0.01" value={extraAmount} onChange={(event) => setExtraAmount(event.target.value)} /></label><button className="button button-secondary" disabled={busy || Number(extraAmount) <= 0} onClick={() => void addExtraContainer()}><Plus size={18} /> + Envase / Táper Extra</button></section>
+        <section className="checkout-financial-summary">
+          <div><span>Subtotal platos</span><strong>S/ {money(plateSubtotal)}</strong></div>
+          <div><span>Envases / tápers / delivery</span><strong>S/ {money(extraCharges)}</strong></div>
+          <div><span>Descuento autorizado</span><strong>− S/ {money(order.descuentoMonto)}</strong></div>
+          <h3>{checkoutMode === "full" ? "TOTAL A COBRAR" : "TOTAL DE ESTA PARTE"} <strong>S/ {money(amountDue)}</strong></h3>
+        </section>
+        <section className="checkout-extra">
+          <label>Monto manual (S/)<input type="number" min="0.01" step="0.01" value={extraAmount} onChange={(event) => setExtraAmount(event.target.value)} /></label>
+          <div className="button-row"><button type="button" className="button button-quiet" onClick={() => setExtraAmount("1.00")}>S/ 1.00</button><button type="button" className="button button-quiet" onClick={() => setExtraAmount("2.00")}>S/ 2.00</button><button type="button" className="button button-secondary" disabled={busy || Number(extraAmount) <= 0} onClick={() => void addExtraContainer()}><Plus size={18} /> + Envase / Táper Extra</button></div>
+        </section>
         <section className="checkout-discount"><h3>Descuento o cortesía</h3><div className="form-grid"><label>Tipo<select value={discountType} onChange={(event) => setDiscountType(event.target.value as typeof discountType)}><option value="PORCENTAJE">Porcentaje</option><option value="MONTO">Monto fijo (S/)</option><option value="CORTESIA">Cortesía 100%</option></select></label><label>Valor{discountType === "CORTESIA" ? <input disabled value="100%" /> : <input type="number" min="0" max={discountType === "PORCENTAJE" ? 100 : Number(order.total)} step="0.01" value={discountValue} onChange={(event) => setDiscountValue(event.target.value)} />}</label><button className="button button-quiet" disabled={busy} onClick={() => setShowSupervisor(true)}>Autorizar con PIN Admin</button></div></section>
-        <section className="checkout-split"><h3>División en partes iguales</h3><div className="button-row"><label>Personas<input type="number" min="2" max="30" value={splitCount} onChange={(event) => setSplitCount(event.target.value)} placeholder="2" /></label><button className="button button-quiet" onClick={setEqualSplit}>Calcular parte</button>{splitAmount && <><strong>Parte actual: S/ {money(splitAmount)}</strong><button className="button button-quiet" onClick={() => setSplitAmount("")}>Cobrar saldo completo</button></>}</div></section>
-        <section className="checkout-lines"><h3>División por ítems</h3>{availableItems.map((item) => <div className="checkout-line" key={item.id}><label><input type="checkbox" checked={Boolean(selected[item.id])} onChange={(event) => setSelected((value) => ({ ...value, [item.id]: event.target.checked ? 1 : 0 }))} />{itemName(item)} · quedan {item.available}</label>{(selected[item.id] ?? 0) > 0 && <input aria-label={`Cantidad de ${itemName(item)}`} type="number" min="1" max={item.available} value={selected[item.id] ?? 1} onChange={(event) => setSelected((value) => ({ ...value, [item.id]: Math.max(1, Math.min(item.available, Number(event.target.value))) }))} />}</div>)}</section>
+        <nav className="checkout-mode-tabs" aria-label="Modo de cobro">
+          <button type="button" className={checkoutMode === "full" ? "active" : ""} onClick={() => { setCheckoutMode("full"); setSelected({}); setSplitAmount(""); }}>Cuenta completa</button>
+          <button type="button" className={checkoutMode === "items" ? "active" : ""} onClick={() => { setCheckoutMode("items"); setSelected({}); setSplitAmount(""); }}>Dividir por ítems</button>
+          <button type="button" className={checkoutMode === "equal" ? "active" : ""} onClick={() => { setCheckoutMode("equal"); setSelected({}); setSplitAmount(""); }}>Partes iguales</button>
+        </nav>
+        {checkoutMode === "items" && <section className="checkout-lines">
+          <h3>Selecciona los ítems que paga este cliente</h3>
+          {availableItems.map((item) => {
+            const quantity = selected[item.id] ?? 0;
+            return <article className={`checkout-line-card ${quantity ? "selected" : ""}`} key={item.id}>
+              <div><strong>{itemName(item)}</strong><span>S/ {money(item.precioUnitSnap)} c/u · Pendientes: {item.available}</span></div>
+              {item.available === 1
+                ? <label className="checkout-item-toggle"><input type="checkbox" checked={quantity === 1} onChange={(event) => setSelected((current) => ({ ...current, [item.id]: event.target.checked ? 1 : 0 }))} /><span>Pagar este plato</span></label>
+                : <div className="checkout-stepper"><button type="button" aria-label={`Quitar una unidad de ${itemName(item)}`} disabled={quantity === 0} onClick={() => setSelected((current) => ({ ...current, [item.id]: Math.max(0, quantity - 1) }))}>−</button><strong>{quantity}</strong><button type="button" aria-label={`Agregar una unidad de ${itemName(item)}`} disabled={quantity >= item.available} onClick={() => setSelected((current) => ({ ...current, [item.id]: Math.min(item.available, quantity + 1) }))}>+</button></div>}
+            </article>;
+          })}
+          <p className="checkout-selection-summary">Seleccionado para esta Nota de Venta: <strong>S/ {money(amountDue)}</strong> · Quedarán <strong>S/ {money(Math.max(0, outstanding - amountDue))}</strong> pendientes en la mesa.</p>
+        </section>}
+        {checkoutMode === "equal" && <section className="checkout-split"><h3>Partes iguales</h3><div className="button-row"><label>Personas<input type="number" min="2" max="30" value={splitCount} onChange={(event) => setSplitCount(event.target.value)} placeholder="2" /></label><button type="button" className="button button-quiet" onClick={setEqualSplit}>Calcular parte</button>{splitAmount && <><strong>Parte: S/ {money(splitAmount)} · Restante luego: S/ {money(Math.max(0, outstanding - amountDue))}</strong><button type="button" className="button button-quiet" onClick={() => { setCheckoutMode("full"); setSplitAmount(""); }}>Cobrar saldo completo</button></>}</div></section>}
         <form className="checkout-payment" onSubmit={(event) => void checkout(event)}>
-          <div className="panel-heading"><h3>Pagos mixtos</h3><strong>Total: S/ {money(amountDue)}</strong></div>
-          {payments.map((payment, index) => <div className="payment-row" key={index}>
-            <label>Medio<select value={payment.metodo} onChange={(event) => replacePayment(index, { metodo: event.target.value })}>{methods.map((method) => <option key={method}>{method}</option>)}</select></label>
-            <label>Monto<input type="number" min="0" step="0.01" value={payment.monto} onChange={(event) => replacePayment(index, { monto: event.target.value })} /></label>
-            {payment.metodo === "EFECTIVO" ? <label>Recibido<input type="number" min="0" step="0.01" value={payment.recibido} onChange={(event) => replacePayment(index, { recibido: event.target.value })} /></label> : <label>Operación / titular<input value={payment.nroOperacion} onChange={(event) => replacePayment(index, { nroOperacion: event.target.value })} /></label>}
-            <button type="button" className="icon-button" aria-label="Quitar medio de pago" disabled={payments.length === 1} onClick={() => setPayments((current) => current.filter((_, itemIndex) => itemIndex !== index))}><X size={18} /></button>
+          <div className="panel-heading"><h3>Medios de pago</h3><strong>Total: S/ {money(amountDue)}</strong></div>
+          {freeCourtesy && amountDue === 0 ? <p className="success-panel">Cortesía autorizada. No se requiere medio de pago.</p> : paymentRows.map((payment) => <div className="payment-card" key={payment.index}>
+            <div className="payment-row">
+              <label>Medio<select value={payment.metodo} onChange={(event) => replacePayment(payment.index, { metodo: event.target.value, recibido: money(payment.amount), recibidoManual: false })}>{methods.map((method) => <option key={method}>{method}</option>)}</select></label>
+              <label>Monto<input type="number" min="0" step="0.01" readOnly={payments.length === 1} value={payments.length === 1 ? money(amountDue) : payment.monto} onChange={(event) => changePaymentAmount(payment.index, event.target.value)} /></label>
+              {payment.metodo === "EFECTIVO" ? <label>Recibido<input type="number" min="0" step="0.01" value={money(payment.received)} onChange={(event) => replacePayment(payment.index, { recibido: event.target.value, recibidoManual: true })} /></label> : <label>Operación / titular<input value={payment.nroOperacion} onChange={(event) => replacePayment(payment.index, { nroOperacion: event.target.value })} /></label>}
+              <button type="button" className="icon-button" aria-label="Quitar medio de pago" disabled={payments.length === 1} onClick={() => setPayments((current) => current.filter((_, itemIndex) => itemIndex !== payment.index))}><X size={18} /></button>
+            </div>
+            {payment.metodo === "EFECTIVO" && <><div className="cash-quick-buttons">{[10, 20, 50, 100, 200].map((amount) => <button key={amount} type="button" className="button button-quiet" onClick={() => replacePayment(payment.index, { recibido: money(amount), recibidoManual: true })}>S/ {amount}</button>)}<button type="button" className="button button-quiet" onClick={() => replacePayment(payment.index, { recibido: money(payment.amount), recibidoManual: false })}>Monto exacto</button></div><p className="muted">Vuelto: <strong>S/ {money(Math.max(0, round2(payment.received - payment.amount)))}</strong></p></>}
           </div>)}
           <div className="button-row">{payments.length < 6 && <button className="button button-quiet" type="button" onClick={addPayment}>Agregar medio de pago</button>}
-            <div className="cash-quick-buttons">{[10, 20, 50, 100, 200].map((amount) => <button key={amount} type="button" className="button button-quiet" onClick={() => replacePayment(0, { metodo: "EFECTIVO", recibido: money(amount) })}>S/ {amount}</button>)}<button type="button" className="button button-quiet" onClick={() => replacePayment(0, { metodo: "EFECTIVO", recibido: money(amountDue) })}>Monto exacto</button></div>
+            {payments.length > 1 && <button className="button button-secondary" type="button" onClick={completePaymentBalance}>Completar saldo (S/ {money(Math.max(0, amountDue - payments.slice(0, -1).reduce((sum, payment) => sum + Number(payment.monto || 0), 0)))})</button>}
           </div>
-          <p className={Math.abs(paymentsTotal - amountDue) < 0.005 ? "success-panel" : "form-error"}>Aplicado: S/ {money(paymentsTotal)} · {payments[0]?.metodo === "EFECTIVO" ? `Vuelto en efectivo: S/ ${money(Math.max(0, Number(payments[0]?.recibido || 0) - Number(payments[0]?.monto || 0)))}` : "Verifica los montos antes de cobrar."}</p>
+          {amountDue > 0 && (shortCashPayment
+            ? <p className="form-error">El monto recibido (S/ {money(shortCashPayment.received)}) no cubre el monto en efectivo a cobrar (S/ {money(shortCashPayment.amount)}). Faltan S/ {money(shortCashPayment.amount - shortCashPayment.received)}.</p>
+            : Math.abs(difference) >= 0.01
+              ? <p className="form-error">La suma de medios de pago (S/ {money(paymentsTotal)}) debe coincidir exactamente con el total a cobrar (S/ {money(amountDue)}). Diferencia: S/ {money(Math.abs(difference))}.</p>
+              : <p className="success-panel">Pagos aplicados: S/ {money(paymentsTotal)}.</p>)}
           {notice && <p className="notice" role="status">{notice}</p>}
-          <div className="button-row"><button type="button" className="button button-quiet" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={busy || cashOpen === false || Math.abs(paymentsTotal - amountDue) >= 0.005}>{busy ? "Procesando…" : "Cobrar y emitir Nota de Venta"}</button></div>
+          {checkoutMode === "items" && !selectedItems.length && <p className="muted">Selecciona al menos un ítem para cobrar esta parte.</p>}
+          <div className="button-row"><button type="button" className="button button-quiet" onClick={onClose}>Cancelar</button><button className="button button-primary" disabled={busy || cashOpen !== true || (amountDue <= 0 && !freeCourtesy) || (checkoutMode === "items" && !selectedItems.length && !freeCourtesy) || Boolean(shortCashPayment) || Math.abs(difference) >= 0.01}>{busy ? "Procesando…" : "Cobrar y emitir Nota de Venta"}</button></div>
         </form>
       </section>
     </div>
