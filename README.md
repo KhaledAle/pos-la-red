@@ -82,7 +82,7 @@ Las operaciones de Caja requieren un turno abierto. Antes de cobrar, abrir/cerra
 pnpm build:exe
 ```
 
-El instalador queda en `apps/desktop/release/`. Electron sirve POS y KDS por el puerto `3001`; PostgreSQL no se incluye en el instalador y debe estar iniciado en la PC. Crea `%APPDATA%\@lared\desktop\.env` con `DATABASE_URL` y `JWT_SECRET` antes del primer inicio. No copies credenciales reales al repositorio ni al instalador.
+El instalador queda en `apps/desktop/release/`. Electron sirve POS y KDS por el puerto `3001` de forma predeterminada; para cambiarlo, edita `PORT` en `%APPDATA%\@lared\desktop\.env` (por ejemplo, `PORT=3010`) y reinicia la aplicación. Si usas otro puerto, permite TCP entrante por ese puerto en el Firewall de Windows para la red privada. PostgreSQL no se incluye en el instalador y debe estar iniciado en la PC. Crea `%APPDATA%\@lared\desktop\.env` con `DATABASE_URL` y `JWT_SECRET` antes del primer inicio. No copies credenciales reales al repositorio ni al instalador.
 
 ### Conectar Cocina desde un celular
 

@@ -6,6 +6,7 @@ const { pathToFileURL } = require("node:url");
 
 let server;
 let window;
+let serverPort = 3001;
 
 async function startServer() {
   const packagedServer = join(process.resourcesPath, "server");
@@ -25,7 +26,11 @@ async function startServer() {
   dotenv.config({ path: configPath });
   process.env.WEB_DIST_PATH = join(process.resourcesPath, "web-pos");
   process.env.HOST = "0.0.0.0";
-  process.env.PORT = process.env.PORT || "3001";
+  serverPort = Number(process.env.PORT || "3001");
+  if (!Number.isInteger(serverPort) || serverPort < 1 || serverPort > 65535) {
+    throw new Error("PORT debe ser un número entero entre 1 y 65535.");
+  }
+  process.env.PORT = String(serverPort);
   if (!process.env.DATABASE_URL) {
     throw new Error(`No se encontró DATABASE_URL. Crea el archivo de configuración:\n${configPath}`);
   }
@@ -48,7 +53,7 @@ async function createWindow() {
     },
   });
   window.maximize();
-  await window.loadURL("http://localhost:3001");
+  await window.loadURL(`http://localhost:${serverPort}`);
   window.show();
 }
 
