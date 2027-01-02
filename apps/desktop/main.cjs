@@ -6,6 +6,7 @@ const { pathToFileURL } = require("node:url");
 
 let server;
 let window;
+let serverPort = 3001;
 
 async function startServer() {
   const packagedServer = join(process.resourcesPath, "server");

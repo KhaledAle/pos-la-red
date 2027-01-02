@@ -19,6 +19,9 @@ El proyecto también usa el `.env` de la raíz para comandos Prisma durante el d
 ## POS y KDS en la red local
 
 El servidor HTTP escucha en las interfaces de red para permitir el KDS móvil. En la misma Wi-Fi, abre `http://<IP-LAN-de-esta-PC>:<PORT>/cocina` o usa **POS y pedidos → Conectar Cocina (QR)**. Con el puerto predeterminado, permite TCP entrante `3001` en el Firewall de Windows únicamente para redes privadas; si configuraste otro `PORT`, autoriza ese puerto. No expongas el POS a Internet. PostgreSQL debe seguir accesible solo localmente (`localhost:5432`) salvo que deliberadamente se configure otra topología.
+El puerto del `.exe` se configura mediante `PORT` en `%APPDATA%\@lared\desktop\.env`. Por defecto usa `3001`; si el puerto está ocupado, cambia el valor (por ejemplo, `PORT=3010`) y reinicia el POS. La ventana local y la URL del KDS usarán ese puerto. Si se usa otro puerto, permite TCP entrante a ese puerto en el Firewall de Windows para la red privada.
+
+El KDS se puede conectar desde un celular en la misma Wi-Fi/LAN mediante **POS y pedidos → Conectar Cocina (QR)** o abriendo `http://<IP-LAN-de-la-PC>:<PORT>/cocina` (por defecto `http://<IP-LAN-de-la-PC>:3001/cocina`). No expongas el puerto a Internet.
 
 Para crear respaldos, el usuario con permiso debe entrar a **Caja y reportes → Backups → Respaldar ahora**. Se necesita `pg_dump` en `PATH` o configurar `PG_DUMP_PATH`; la carpeta se define desde Configuración en `rutaBackupDrive` (confirma la ruta activa en la instalación). Los archivos son `.sql.gz`; al usar Google Drive, la carpeta debe sincronizarse con Google Drive for Desktop. La aplicación no inicia sesión ni transmite respaldos a Google Drive por una API.
 
