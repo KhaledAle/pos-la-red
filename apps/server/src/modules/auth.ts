@@ -55,7 +55,7 @@ async function findPinUser(request: FastifyRequest, pin: string, adminOnly = fal
 
 export async function registerAuthRoutes(app: FastifyInstance) {
   app.post("/api/auth/login", {
-    config: { rateLimit: { max: 8, timeWindow: "1 minute" } },
+    config: { rateLimit: { max: 20, timeWindow: "1 minute" } },
   }, async (request, reply) => {
     const body = loginSchema.parse(request.body);
     const user = await app.prisma.usuario.findUnique({
@@ -69,7 +69,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
   });
 
   app.post("/api/auth/login-pin", {
-    config: { rateLimit: { max: 8, timeWindow: "1 minute" } },
+    config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
   }, async (request, reply) => {
     const { pin } = pinSchema.parse(request.body);
     const user = await findPinUser(request, pin);
@@ -83,7 +83,7 @@ export async function registerAuthRoutes(app: FastifyInstance) {
 
   app.post("/api/auth/verify-supervisor-pin", {
     preHandler: app.authenticate,
-    config: { rateLimit: { max: 8, timeWindow: "1 minute" } },
+    config: { rateLimit: { max: 60, timeWindow: "1 minute" } },
   }, async (request, reply) => {
     const body = pinSchema.extend({ motivo: z.string().trim().min(1).max(500) }).parse(request.body);
     const supervisor = await findPinUser(request, body.pin, true);

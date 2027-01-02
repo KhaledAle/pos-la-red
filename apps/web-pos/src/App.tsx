@@ -34,6 +34,7 @@ export function App() {
       .then(({ user: current }) => {
         setUser(current);
         if (current.rol.codigo === "COCINA") setPage("kds");
+        else if (["MOZO_CAJERO", "MOZO", "CAJERO"].includes(current.rol.codigo)) setPage("pos");
       })
       .catch(() => {
         setToken(null);
@@ -52,7 +53,9 @@ export function App() {
 
   function selectUser(nextUser: PublicUser) {
     setUser(nextUser);
-    setPage(nextUser.rol.codigo === "COCINA" ? "kds" : "home");
+    if (nextUser.rol.codigo === "COCINA") setPage("kds");
+    else if (["MOZO_CAJERO", "MOZO", "CAJERO"].includes(nextUser.rol.codigo)) setPage("pos");
+    else setPage("home");
   }
 
   if (checking) return <div className="loading-screen">Conectando con La Red…</div>;

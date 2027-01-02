@@ -22,11 +22,7 @@ function findLanAddress() {
 }
 
 export async function registerNetworkRoutes(app: FastifyInstance) {
-  app.get("/api/network/info", { preHandler: app.authenticate }, async (request) => {
-    const user = request.currentUser;
-    if (!user?.permisos.some((permission) => ["orders:view", "kds:view"].includes(permission))) {
-      throw new HttpError("No tienes permiso para consultar la conexión de cocina.", 403);
-    }
+  app.get("/api/network/info", { preHandler: app.authenticate }, async () => {
     const ip = findLanAddress();
     if (!ip) throw new HttpError("No se encontró una dirección IPv4 Wi-Fi/Ethernet activa.", 503);
     const apiPort = Number(process.env.WEB_DIST_PATH ? process.env.PORT ?? 3001 : 3002);
@@ -34,6 +30,8 @@ export async function registerNetworkRoutes(app: FastifyInstance) {
     return {
       ip,
       port: apiPort,
+      webPort,
+      appUrl: `http://${ip}:${webPort}`,
       kdsUrl: `http://${ip}:${webPort}/cocina`,
     };
   });

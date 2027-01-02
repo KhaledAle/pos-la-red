@@ -22,7 +22,9 @@ async function startServer() {
     await writeFile(readyMarker, "");
   }
   const dotenv = require(join(runtimeModules, "dotenv"));
-  const configPath = process.env.LARED_ENV_PATH || join(app.getPath("userData"), ".env");
+  const userDataDir = app.getPath("userData");
+  process.env.LARED_USER_DATA_DIR = process.env.LARED_USER_DATA_DIR || userDataDir;
+  const configPath = process.env.LARED_ENV_PATH || join(userDataDir, ".env");
   dotenv.config({ path: configPath });
   process.env.WEB_DIST_PATH = join(process.resourcesPath, "web-pos");
   process.env.HOST = "0.0.0.0";

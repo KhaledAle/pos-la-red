@@ -23,6 +23,7 @@ import { registerCashShiftRoutes } from "./modules/cash-shifts.js";
 import { registerInventoryRoutes } from "./modules/inventory.js";
 import { registerReportRoutes } from "./modules/reports.js";
 import { registerBackupRoutes } from "./modules/backups.js";
+import { registerPaymentMethodRoutes } from "./modules/payment-methods.js";
 import { resolve } from "node:path";
 
 type AppOptions = {
@@ -65,7 +66,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   });
   await app.register(jwt, { secret: jwtSecret });
   await app.register(multipart, { limits: { fileSize: 2_000_000, files: 1 } });
-  await app.register(rateLimit, { max: 120, timeWindow: "1 minute" });
+  await app.register(rateLimit, { max: 1000, timeWindow: "1 minute" });
   registerSocketPlugin(app, webOrigin);
 
   if (process.env.WEB_DIST_PATH) {
@@ -139,6 +140,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerInventoryRoutes(app);
   await registerReportRoutes(app);
   await registerBackupRoutes(app);
+  await registerPaymentMethodRoutes(app);
 
   app.setErrorHandler((error, _request, reply) => {
     if (error instanceof ZodError) {
@@ -166,6 +168,19 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
         ...(error.code ? { code: error.code } : {}),
         message: error.message,
       });
+    }
+    const statusCode = typeof (error as { statusCode?: unknown }).statusCode === "number"
+      ? (error as { statusCode: number }).statusCode
+      : undefined;
+    if (statusCode === 429) {
+      return reply.code(429).send({ message: "Demasiadas solicitudes seguidas. Espera unos segundos e intenta de nuevo." });
+    }
+    if (statusCode === 413) {
+      return reply.code(413).send({ message: "El archivo supera el tamaño máximo permitido (2 MB)." });
+    }
+    if (statusCode && statusCode >= 400 && statusCode < 500) {
+      const msg = error instanceof Error && error.message ? error.message : "Solicitud no válida.";
+      return reply.code(statusCode).send({ message: msg });
     }
     app.log.error(error);
     return reply.code(500).send({ message: "Ocurrió un error interno." });

@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
-import { ArrowRight, Map, Package, ShoppingCart, Users } from "lucide-react";
+import { ArrowRight, Map, Package, QrCode, ShoppingCart, Users, Wallet } from "lucide-react";
 import { api } from "../api.js";
-import { Wallet } from "lucide-react";
 import type { PageId } from "../components/Shell.js";
+import { MobileAccessQrModal } from "../components/MobileAccessQrModal.js";
 import type { PublicUser } from "@lared/shared";
 
 type Props = { user: PublicUser; onPage: (page: PageId) => void };
@@ -18,6 +18,7 @@ export function HomePage({ user, onPage }: Props) {
   const [summary, setSummary] = useState<Summary | null>(null);
   const [step, setStep] = useState(0);
   const [notice, setNotice] = useState("");
+  const [showMobileQr, setShowMobileQr] = useState(false);
 
   async function load() {
     try {
@@ -67,11 +68,18 @@ export function HomePage({ user, onPage }: Props) {
 
   return (
     <div className="page-stack">
-      <section className="welcome-panel">
+      <section className="welcome-panel welcome-panel-split">
         <div>
           <p className="eyebrow">Panel de {user.rol.nombre}</p>
           <h1>Hola, {user.nombre}</h1>
         </div>
+        <button
+          type="button"
+          className="button button-primary"
+          onClick={() => setShowMobileQr(true)}
+        >
+          <QrCode size={19} /> Abrir App / Cocina en Celular (QR)
+        </button>
       </section>
 
       {user.rol.codigo === "COCINA" && user.permisos.includes("kds:view") && (
@@ -114,6 +122,12 @@ export function HomePage({ user, onPage }: Props) {
         ))}
       </section>
       <p className="muted small-text">Gestiona el salón, los pedidos y la carta desde La Red.</p>
+      {showMobileQr && (
+        <MobileAccessQrModal
+          defaultTarget={user.rol.codigo === "COCINA" ? "cocina" : "app"}
+          onClose={() => setShowMobileQr(false)}
+        />
+      )}
     </div>
   );
 }
