@@ -448,16 +448,38 @@ model VentaDetalle {
   @@index([ordenDetalleId])
 }
 
+model FormaPagoConfig {
+  id                 Int      @id @default(autoincrement())
+  codigo             String   @unique
+  nombre             String
+  esEfectivo         Boolean  @default(false)
+  esSistema          Boolean  @default(false)
+  activo             Boolean  @default(true)
+  orden              Int      @default(1)
+  qrImagePath        String?
+  titular            String?
+  numeroDetalle      String?
+  requiereReferencia Boolean  @default(false)
+  sugiereReferencia  Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+  pagos              Pago[]
+}
+
 model Pago {
-  id           Int            @id @default(autoincrement())
+  id           Int              @id @default(autoincrement())
   ventaId      Int
-  venta        VentaDocumento @relation(fields: [ventaId], references: [id], onDelete: Cascade)
-  metodo       MetodoPago
-  monto        Decimal        @db.Decimal(10, 2)
-  recibido     Decimal?       @db.Decimal(10, 2)
-  vuelto       Decimal?       @db.Decimal(10, 2)
+  venta        VentaDocumento   @relation(fields: [ventaId], references: [id], onDelete: Cascade)
+  metodo       String
+  formaPagoId  Int?
+  formaPago    FormaPagoConfig? @relation(fields: [formaPagoId], references: [id], onDelete: SetNull)
+  monto        Decimal          @db.Decimal(10, 2)
+  recibido     Decimal?         @db.Decimal(10, 2)
+  vuelto       Decimal?         @db.Decimal(10, 2)
   nroOperacion String?
-  createdAt    DateTime       @default(now())
+  createdAt    DateTime         @default(now())
+
+  @@index([formaPagoId])
 }
 
 // ==================== INVENTARIO BEBIDAS Y AUDITORÍA ====================

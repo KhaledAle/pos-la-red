@@ -59,6 +59,31 @@ async function main() {
       create: {},
     });
 
+    const basePaymentMethods = [
+      { codigo: "EFECTIVO", nombre: "Efectivo", esEfectivo: true, esSistema: true, orden: 1, sugiereReferencia: false },
+      { codigo: "YAPE", nombre: "Yape", esEfectivo: false, esSistema: true, orden: 2, sugiereReferencia: true },
+      { codigo: "PLIN", nombre: "Plin", esEfectivo: false, esSistema: true, orden: 3, sugiereReferencia: true },
+      { codigo: "VISA", nombre: "Tarjeta Visa", esEfectivo: false, esSistema: true, orden: 4, sugiereReferencia: true },
+      { codigo: "MASTERCARD", nombre: "Tarjeta Mastercard", esEfectivo: false, esSistema: true, orden: 5, sugiereReferencia: true },
+      { codigo: "TRANSFERENCIA", nombre: "Transferencia", esEfectivo: false, esSistema: true, orden: 6, sugiereReferencia: true },
+    ];
+    for (const pm of basePaymentMethods) {
+      await tx.formaPagoConfig.upsert({
+        where: { codigo: pm.codigo },
+        update: { esEfectivo: pm.esEfectivo, esSistema: pm.esSistema },
+        create: {
+          codigo: pm.codigo,
+          nombre: pm.nombre,
+          esEfectivo: pm.esEfectivo,
+          esSistema: pm.esSistema,
+          activo: true,
+          orden: pm.orden,
+          requiereReferencia: false,
+          sugiereReferencia: pm.sugiereReferencia,
+        },
+      });
+    }
+
     const sedeName = "Sede San Carlos — Huancayo";
     let sede = await tx.sede.findFirst({ where: { nombre: sedeName } });
     if (!sede) {

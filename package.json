@@ -4,9 +4,9 @@
   "private": true,
   "packageManager": "pnpm@12.30.1",
   "scripts": {
-    "dev": "pnpm --filter @lared/shared build && pnpm --parallel --filter @lared/server --filter @lared/web-pos dev",
-    "build": "pnpm --filter @lared/shared build && pnpm --filter @lared/server build && pnpm --filter @lared/web-pos build",
-    "typecheck": "pnpm --filter @lared/shared build && pnpm --filter @lared/shared typecheck && pnpm --filter @lared/server typecheck && pnpm --filter @lared/web-pos typecheck",
+    "dev": "pnpm exec prisma generate --schema prisma/schema.prisma && pnpm --filter @lared/shared build && pnpm --parallel --filter @lared/server --filter @lared/web-pos dev",
+    "build": "pnpm exec prisma generate --schema prisma/schema.prisma && pnpm --filter @lared/shared build && pnpm --filter @lared/server build && pnpm --filter @lared/web-pos build",
+    "typecheck": "pnpm exec prisma generate --schema prisma/schema.prisma && pnpm --filter @lared/shared build && pnpm --filter @lared/shared typecheck && pnpm --filter @lared/server typecheck && pnpm --filter @lared/web-pos typecheck",
     "test": "pnpm --filter @lared/server test",
     "prisma": "prisma",
     "prisma:validate": "prisma validate --schema prisma/schema.prisma",

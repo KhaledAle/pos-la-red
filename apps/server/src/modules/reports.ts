@@ -1,5 +1,6 @@
-import { MetodoPago, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
+import { BASE_PAYMENT_METHODS, ensureDefaultPaymentMethods } from "./payment-methods.js";
 import { z } from "zod";
 
 function dayStart(value: Date) {
@@ -24,8 +25,9 @@ export async function registerReportRoutes(app: FastifyInstance) {
       turnoId: z.coerce.number().int().positive().optional(),
       pisoId: z.coerce.number().int().positive().optional(),
       categoriaId: z.coerce.number().int().positive().optional(),
-      metodo: z.nativeEnum(MetodoPago).optional(),
+      metodo: z.string().trim().min(1).max(40).transform((v) => v.toUpperCase()).optional(),
     }).parse(request.query);
+    await ensureDefaultPaymentMethods(app.prisma);
     const now = new Date();
     const from = query.desde ? dayStart(query.desde) : dayStart(now);
     const to = query.hasta ? dayEnd(query.hasta) : dayEnd(now);
@@ -43,7 +45,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
       include: { pagos: true },
     });
     const saleIds = sales.map(({ id }) => id);
-    const [saleLines, alerts, lowStock] = await Promise.all([
+    const [saleLines, alerts, lowStock, methodConfigs] = await Promise.all([
       app.prisma.ventaDetalle.findMany({
         where: { ventaId: { in: saleIds } },
         select: { nombreSnap: true, cantidad: true, precioUnitSnap: true },
@@ -59,14 +61,21 @@ export async function registerReportRoutes(app: FastifyInstance) {
         select: { id: true, nombre: true, sku: true, stockActual: true, stockMinimo: true },
         orderBy: { stockActual: "asc" },
       }),
+      app.prisma.formaPagoConfig.findMany({
+        orderBy: [{ orden: "asc" }, { id: "asc" }],
+        select: { codigo: true, nombre: true },
+      }),
     ]);
     const total = sales.reduce((sum, sale) => sum.plus(sale.total), new Prisma.Decimal(0));
     const orderIds = new Set(sales.map(({ ordenId }) => ordenId));
-    const paymentTotals = Object.fromEntries(
-      Object.values(MetodoPago).map((method) => [method, new Prisma.Decimal(0)]),
-    ) as Record<MetodoPago, Prisma.Decimal>;
+    const paymentTotals: Record<string, Prisma.Decimal> = {};
+    for (const code of [...methodConfigs.map((m) => m.codigo), ...BASE_PAYMENT_METHODS.map((m) => m.codigo)]) {
+      if (!paymentTotals[code]) paymentTotals[code] = new Prisma.Decimal(0);
+    }
     for (const sale of sales) {
-      for (const payment of sale.pagos) paymentTotals[payment.metodo] = paymentTotals[payment.metodo].plus(payment.monto);
+      for (const payment of sale.pagos) {
+        paymentTotals[payment.metodo] = (paymentTotals[payment.metodo] ?? new Prisma.Decimal(0)).plus(payment.monto);
+      }
     }
     const ranking = new Map<string, { cantidad: number; total: Prisma.Decimal }>();
     for (const line of saleLines) {
@@ -87,6 +96,7 @@ export async function registerReportRoutes(app: FastifyInstance) {
       ordenesAtendidas: orderIds.size,
       alertas: alerts,
       pagos: Object.fromEntries(Object.entries(paymentTotals).map(([method, amount]) => [method, amount.toFixed(2)])),
+      metodosConfig: methodConfigs,
       topProductos: topProducts,
       stockBajo: lowStock.filter((product) => product.stockActual <= product.stockMinimo),
     };

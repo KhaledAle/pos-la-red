@@ -97,11 +97,30 @@ export type CatalogProduct = {
   nombreCorto: string;
   categoriaId: number;
   precioVenta: string | number;
+  tipoControl?: "DISPONIBILIDAD" | "STOCK_UNITARIO";
+  stockActual?: number;
+  stockMinimo?: number;
   destinoKds: "COCINA" | "BARRA_CAJA" | "NINGUNO";
   disponibleHoy: boolean;
   esCombo: boolean;
   categoria: { id: number; nombre: string; colorHex: string };
   modificadores: Array<{ grupoId: number; grupo: { codigo: string; nombre: string } }>;
+};
+
+export type PaymentMethodConfig = {
+  id: number;
+  codigo: string;
+  nombre: string;
+  esEfectivo: boolean;
+  esSistema: boolean;
+  activo: boolean;
+  orden: number;
+  qrImagePath: string | null;
+  qrUrl: string | null;
+  titular: string | null;
+  numeroDetalle: string | null;
+  requiereReferencia: boolean;
+  sugiereReferencia: boolean;
 };
 
 export type Category = {

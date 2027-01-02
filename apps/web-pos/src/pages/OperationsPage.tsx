@@ -24,6 +24,7 @@ type CashCloseReport = {
     ventasAnuladas: number;
     montoAnulado: string | number;
     pagos: Record<string, string | number>;
+    metodosConfig?: Array<{ codigo: string; nombre: string }>;
     efectivoEsperado: string | number;
     efectivoDeclarado: string | number;
     diferencia: string | number;
@@ -45,6 +46,7 @@ type CashSummary = {
   ingresos: string;
   egresos: string;
   pagos: Record<string, string>;
+  metodosConfig?: Array<{ codigo: string; nombre: string }>;
 };
 type Beverage = { id: number; sku: string; nombre: string; stockActual: number; stockMinimo: number; precioVenta: string | number };
 type Supplier = { id: number; razonSocial: string; ruc: string | null; telefono: string | null; contacto: string | null };
@@ -55,7 +57,9 @@ type InventoryMovement = {
 type Audit = { id: number; accion: string; entidad: string; motivo: string | null; createdAt: string; usuario: { nombre: string }; supervisor: { nombre: string } | null };
 type Dashboard = {
   ventasDelDia: string; ticketPromedio: string; ordenesAtendidas: number; alertas: number;
-  pagos: Record<string, string>; topProductos: Array<{ nombre: string; cantidad: number; total: string }>;
+  pagos: Record<string, string>;
+  metodosConfig?: Array<{ codigo: string; nombre: string }>;
+  topProductos: Array<{ nombre: string; cantidad: number; total: string }>;
   stockBajo: Beverage[];
 };
 type Backup = { filename: string; size: number; createdAt: string };
@@ -97,7 +101,14 @@ function PrintableCashReport({ report }: { report: CashCloseReport }) {
     : difference > 0
       ? `SOBRANTE (+${currency(difference)})`
       : `FALTANTE (-${currency(Math.abs(difference))})`;
-  const paymentRows = Object.entries(paymentNames).map(([method, label]) => ({
+  const labelMap = new Map<string, string>(Object.entries(paymentNames));
+  for (const cfg of resumen.metodosConfig ?? []) {
+    labelMap.set(cfg.codigo, cfg.nombre);
+  }
+  for (const code of Object.keys(resumen.pagos)) {
+    if (!labelMap.has(code)) labelMap.set(code, code);
+  }
+  const paymentRows = [...labelMap.entries()].map(([method, label]) => ({
     label,
     amount: Number(resumen.pagos[method] ?? 0),
   }));
@@ -198,6 +209,9 @@ export function OperationsPage({ user }: { user: PublicUser }) {
   const [metodo, setMetodo] = useState("");
   const [reportFloors, setReportFloors] = useState<ReportFloor[]>([]);
   const [reportCategories, setReportCategories] = useState<ReportCategory[]>([]);
+  const [configuredMethods, setConfiguredMethods] = useState<Array<{ codigo: string; nombre: string }>>(
+    paymentMethods.map((code) => ({ codigo: code, nombre: paymentNames[code] ?? code })),
+  );
   const [closedShifts, setClosedShifts] = useState<ClosedShift[]>([]);
   const [dashboard, setDashboard] = useState<Dashboard>();
   const [sales, setSales] = useState<Sale[]>([]);
@@ -264,7 +278,15 @@ export function OperationsPage({ user }: { user: PublicUser }) {
 
   async function load() {
     try {
-      await Promise.all([loadCash(), loadInventory(), loadReports(), loadBackups()]);
+      await Promise.all([
+        loadCash(),
+        loadInventory(),
+        loadReports(),
+        loadBackups(),
+        api<Array<{ codigo: string; nombre: string }>>("/api/payment-methods?includeInactive=true")
+          .then((rows) => { if (rows.length) setConfiguredMethods(rows); })
+          .catch(() => undefined),
+      ]);
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "No se pudo cargar el módulo.");
     }
@@ -414,9 +436,12 @@ export function OperationsPage({ user }: { user: PublicUser }) {
       setNotice("Nota anulada, stock revertido y acción auditada.");
       await loadReports();
     } catch (error) {
-      setNotice(error instanceof Error ? error.message : "No se pudo anular la nota.");
-      setSaleToCancel(undefined);
+      throw error;
     } finally { setBusy(false); }
+  }
+
+  function methodLabel(code: string) {
+    return configuredMethods.find((m) => m.codigo === code)?.nombre ?? paymentNames[code] ?? code;
   }
 
   const cashCount = useMemo(() => denominations.reduce(
@@ -441,7 +466,7 @@ export function OperationsPage({ user }: { user: PublicUser }) {
                 <article className="stat-card"><span>Fondo inicial</span><strong>{currency(shift.montoInicial)}</strong></article>
                 <article className="stat-card"><span>Yape / Plin</span><strong>{currency(summary?.pagos.YAPE ?? 0)} / {currency(summary?.pagos.PLIN ?? 0)}</strong></article>
               </div>
-              <h3>Corte parcial · X</h3><div className="payment-breakdown">{Object.entries(summary?.pagos ?? {}).map(([method, total]) => <span key={method}>{method}: <b>{currency(total)}</b></span>)}</div>
+              <h3>Corte parcial · X</h3><div className="payment-breakdown">{Object.entries(summary?.pagos ?? {}).map(([method, total]) => <span key={method}>{methodLabel(method)}: <b>{currency(total)}</b></span>)}</div>
             </section>
             <section className="panel"><h2>Caja chica</h2><form className="form-grid" onSubmit={(event) => void addMovement(event)}>
               <label>Tipo<select value={movement.tipo} onChange={(event) => setMovement({ ...movement, tipo: event.target.value })}><option value="INGRESO">Ingreso</option><option value="EGRESO">Egreso</option></select></label>
@@ -480,14 +505,14 @@ export function OperationsPage({ user }: { user: PublicUser }) {
       </div>}
 
       {tab === "reportes" && user.permisos.includes("reports:view") && <div className="page-stack">
-        <section className="panel"><div className="form-grid"><label>Desde<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>Hasta<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label><label>Piso<select value={pisoId} onChange={(event) => setPisoId(event.target.value)}><option value="">Todos</option>{reportFloors.map((floor) => <option value={floor.id} key={floor.id}>{floor.nombre}</option>)}</select></label><label>Categoría<select value={categoriaId} onChange={(event) => setCategoriaId(event.target.value)}><option value="">Todas</option>{reportCategories.map((category) => <option value={category.id} key={category.id}>{category.nombre}</option>)}</select></label><label>Turno<select value={turnoId} onChange={(event) => setTurnoId(event.target.value)}><option value="">Todos</option>{closedShifts.map((shift) => <option value={shift.id} key={shift.id}>Turno #{shift.id} · {new Date(shift.fechaApertura).toLocaleString("es-PE")}</option>)}</select></label><label>Medio de pago<select value={metodo} onChange={(event) => setMetodo(event.target.value)}><option value="">Todos</option>{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></label><div className="button-row"><button className="button button-primary" onClick={() => void loadReports()}>Consultar período</button><button className="button button-quiet" onClick={() => window.print()}>Imprimir / PDF</button></div></div></section>
+        <section className="panel"><div className="form-grid"><label>Desde<input type="date" value={from} onChange={(event) => setFrom(event.target.value)} /></label><label>Hasta<input type="date" value={to} onChange={(event) => setTo(event.target.value)} /></label><label>Piso<select value={pisoId} onChange={(event) => setPisoId(event.target.value)}><option value="">Todos</option>{reportFloors.map((floor) => <option value={floor.id} key={floor.id}>{floor.nombre}</option>)}</select></label><label>Categoría<select value={categoriaId} onChange={(event) => setCategoriaId(event.target.value)}><option value="">Todas</option>{reportCategories.map((category) => <option value={category.id} key={category.id}>{category.nombre}</option>)}</select></label><label>Turno<select value={turnoId} onChange={(event) => setTurnoId(event.target.value)}><option value="">Todos</option>{closedShifts.map((shift) => <option value={shift.id} key={shift.id}>Turno #{shift.id} · {new Date(shift.fechaApertura).toLocaleString("es-PE")}</option>)}</select></label><label>Medio de pago<select value={metodo} onChange={(event) => setMetodo(event.target.value)}><option value="">Todos</option>{configuredMethods.map((method) => <option key={method.codigo} value={method.codigo}>{method.nombre}</option>)}</select></label><div className="button-row"><button className="button button-primary" onClick={() => void loadReports()}>Consultar período</button><button className="button button-quiet" onClick={() => window.print()}>Imprimir / PDF</button></div></div></section>
         {dashboard && <section className="panel"><h2>Resumen gastronómico</h2><div className="stats-row"><article className="stat-card"><span>Ventas</span><strong>{currency(dashboard.ventasDelDia)}</strong></article><article className="stat-card"><span>Ticket promedio</span><strong>{currency(dashboard.ticketPromedio)}</strong></article><article className="stat-card"><span>Órdenes atendidas</span><strong>{dashboard.ordenesAtendidas}</strong></article><article className="stat-card"><span>Alertas auditadas</span><strong>{dashboard.alertas}</strong></article></div>
-          <h3>Medios de pago</h3><div className="payment-breakdown">{Object.entries(dashboard.pagos).map(([method, total]) => <span key={method}>{method}: <b>{currency(total)}</b></span>)}</div>
+          <h3>Medios de pago</h3><div className="payment-breakdown">{Object.entries(dashboard.pagos).map(([method, total]) => <span key={method}>{methodLabel(method)}: <b>{currency(total)}</b></span>)}</div>
           <h3>Top 10 productos e ítems fuera de carta</h3><ol>{dashboard.topProductos.map((product) => <li key={product.nombre}>{product.nombre} · {product.cantidad} · {currency(product.total)}</li>)}</ol>
           {!!dashboard.stockBajo.length && <p className="form-error">Stock bajo: {dashboard.stockBajo.map((item) => `${item.nombre} (${item.stockActual})`).join(", ")}</p>}
         </section>}
         <section className="panel"><div className="panel-heading"><h2>Ventas detalladas</h2><button className="button button-secondary" onClick={() => downloadCsv("ventas-lared.csv", [["Nota", "Fecha", "Orden", "Total", "Estado", "Medios"], ...sales.map((sale) => [`${sale.serie}-${String(sale.correlativo).padStart(6, "0")}`, new Date(sale.createdAt).toLocaleString("es-PE"), sale.orden.codigoCorto, String(sale.total), sale.estadoSunat, sale.pagos.map((payment) => `${payment.metodo} ${payment.monto}`).join(" | ")])])}>Exportar CSV</button></div>
-          <div className="responsive-table"><table><thead><tr><th>Nota</th><th>Fecha</th><th>Orden</th><th>Total</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{sale.serie}-{String(sale.correlativo).padStart(6, "0")}</td><td>{new Date(sale.createdAt).toLocaleString("es-PE")}</td><td>{sale.orden.codigoCorto}</td><td>{currency(sale.total)}</td><td>{sale.pagos.map((item) => item.metodo).join(", ")}</td><td>{sale.estadoSunat}</td><td><div className="button-row"><button className="button button-quiet" onClick={() => void printExistingSale(sale.id)}>Reimprimir</button>{sale.estadoSunat !== "ANULADO" && user.permisos.includes("sales:manage") && <button className="button button-danger" disabled={busy} onClick={() => setSaleToCancel(sale.id)}>Anular</button>}</div></td></tr>)}</tbody></table></div>
+          <div className="responsive-table"><table><thead><tr><th>Nota</th><th>Fecha</th><th>Orden</th><th>Total</th><th>Pago</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>{sales.map((sale) => <tr key={sale.id}><td>{sale.serie}-{String(sale.correlativo).padStart(6, "0")}</td><td>{new Date(sale.createdAt).toLocaleString("es-PE")}</td><td>{sale.orden.codigoCorto}</td><td>{currency(sale.total)}</td><td>{sale.pagos.map((item) => item.formaPago?.nombre ?? methodLabel(item.metodo)).join(", ")}</td><td>{sale.estadoSunat}</td><td><div className="button-row"><button className="button button-quiet" onClick={() => void printExistingSale(sale.id)}>Reimprimir</button>{sale.estadoSunat !== "ANULADO" && user.permisos.includes("sales:manage") && <button className="button button-danger" disabled={busy} onClick={() => setSaleToCancel(sale.id)}>Anular</button>}</div></td></tr>)}</tbody></table></div>
         </section>
         <section className="panel"><div className="panel-heading"><h2>Bitácora de auditoría</h2><button className="button button-quiet" onClick={() => downloadCsv("auditoria-lared.csv", [["Fecha", "Acción", "Entidad", "Operador", "Supervisor", "Motivo"], ...audit.map((entry) => [new Date(entry.createdAt).toLocaleString("es-PE"), entry.accion, entry.entidad, entry.usuario.nombre, entry.supervisor?.nombre ?? "", entry.motivo ?? ""])])}>Exportar auditoría CSV</button></div><div className="responsive-table"><table><thead><tr><th>Fecha</th><th>Acción</th><th>Operador</th><th>Supervisor</th><th>Motivo</th></tr></thead><tbody>{audit.map((entry) => <tr key={entry.id}><td>{new Date(entry.createdAt).toLocaleString("es-PE")}</td><td>{entry.accion}</td><td>{entry.usuario.nombre}</td><td>{entry.supervisor?.nombre ?? "—"}</td><td>{entry.motivo ?? "—"}</td></tr>)}</tbody></table></div></section>
         <section className="panel"><h2>Historial de cierres Z</h2><div className="responsive-table"><table><thead><tr><th>Turno</th><th>Apertura</th><th>Cierre</th><th>Efectivo esperado</th><th>Declarado</th><th>Diferencia</th></tr></thead><tbody>{closedShifts.filter((shift) => shift.estado === "CERRADO").map((shift) => <tr key={shift.id}><td>#{shift.id}</td><td>{new Date(shift.fechaApertura).toLocaleString("es-PE")}</td><td>{shift.fechaCierre ? new Date(shift.fechaCierre).toLocaleString("es-PE") : "—"}</td><td>{currency(shift.efectivoEsperado ?? 0)}</td><td>{currency(shift.efectivoDeclarado ?? 0)}</td><td>{currency(shift.diferencia ?? 0)}</td></tr>)}</tbody></table></div></section>
@@ -497,7 +522,12 @@ export function OperationsPage({ user }: { user: PublicUser }) {
 
       {notice && <p className="notice" role="status">{notice}</p>}
       {closeReport && <PrintableCashReport report={closeReport} />}
-      {saleToCancel !== undefined && <SupervisorPinModal onClose={() => setSaleToCancel(undefined)} onAuthorized={({ pin, motivo }) => void cancelSale(saleToCancel, pin, motivo)} />}
+      {saleToCancel !== undefined && (
+        <SupervisorPinModal
+          onClose={() => setSaleToCancel(undefined)}
+          onSubmitPin={({ pin, motivo }) => cancelSale(saleToCancel, pin, motivo)}
+        />
+      )}
       {printSale && <PrintableNotaVenta sale={printSale.sale} organization={printSale.organization} />}
     </div>
   );

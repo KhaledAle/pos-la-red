@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowLeft, ChefHat, Merge, Minus, Plus, Printer, QrCode,
-  RefreshCw, Search, Send, ShoppingBag, Truck, Utensils, Volume2, X,
+  RefreshCw, Search, Send, ShoppingBag, Trash2, Truck, Utensils, Volume2, X,
 } from "lucide-react";
-import QRCode from "qrcode";
 import type { PublicUser } from "@lared/shared";
 import { api } from "../../api.js";
+import { MobileAccessQrModal } from "../../components/MobileAccessQrModal.js";
 import { SupervisorPinModal } from "../../components/SupervisorPinModal.js";
 import { connectRealtime } from "./realtime.js";
 import { PrintableComanda, type PrintJob } from "./PrintableComanda.js";
@@ -273,9 +273,6 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
   const [itemAction, setItemAction] = useState<ItemActionData>();
   const [pinAction, setPinAction] = useState<ItemActionData>();
   const [supervisorPinOpen, setSupervisorPinOpen] = useState(false);
-  const [networkUrl, setNetworkUrl] = useState("");
-  const [qrDataUrl, setQrDataUrl] = useState("");
-  const [qrError, setQrError] = useState("");
   const [showQr, setShowQr] = useState(false);
   const [printJob, setPrintJob] = useState<PrintJob>();
   const [checkoutOpen, setCheckoutOpen] = useState(false);
@@ -285,16 +282,48 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
   const [soundEnabled, setSoundEnabled] = useState(false);
   const soundEnabledRef = useRef(false);
   const soundContext = useRef<AudioContext | null>(null);
+  const refreshTimerRef = useRef<number | undefined>(undefined);
 
   const order = orders.find((item) => item.id === selectedOrderId);
   const allFloors = sites.flatMap((site) => site.pisos);
   const floor = typeof tab === "number" ? allFloors.find((item) => item.id === tab) : undefined;
   const activeOrders = orders.filter((item) => item.estado === "ABIERTA" || item.estado === "PRECUENTA");
+  const trimmedSearch = search.trim().toLocaleLowerCase();
   const visibleProducts = useMemo(() => products.filter((product) => (
     product.disponibleHoy
-    && (categoryId === "all" || product.categoriaId === categoryId)
-    && `${product.nombre} ${product.nombreCorto} ${product.sku}`.toLocaleLowerCase().includes(search.toLocaleLowerCase())
-  )), [products, categoryId, search]);
+    && (trimmedSearch.length > 0 || categoryId === "all" || product.categoriaId === categoryId)
+    && `${product.nombre} ${product.nombreCorto} ${product.sku}`.toLocaleLowerCase().includes(trimmedSearch)
+  )), [products, categoryId, trimmedSearch]);
+
+  async function refreshLiveBoard() {
+    try {
+      const [siteData, orderData, productData, cashStatus] = await Promise.all([
+        api<Site[]>("/api/sedes"),
+        api<ActiveOrder[]>("/api/orders/active"),
+        api<CatalogProduct[]>("/api/products"),
+        api<{ abierto: boolean }>("/api/cash-shifts/status"),
+      ]);
+      setSites(siteData);
+      setOrders(orderData);
+      setProducts(productData);
+      setCashOpen(cashStatus.abierto);
+      const floors = siteData.flatMap((site) => site.pisos);
+      setTab((current) => (
+        typeof current === "number" && !floors.some((item) => item.id === current)
+          ? (floors[0]?.id ?? "PARA_LLEVAR")
+          : current
+      ));
+    } catch {
+      // Silencioso en refresco automático de segundo plano
+    }
+  }
+
+  function scheduleLiveRefresh() {
+    if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = window.setTimeout(() => {
+      void refreshLiveBoard();
+    }, 140);
+  }
 
   async function loadData() {
     try {
@@ -314,9 +343,12 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
       setGroups(groupData);
       setNotes(noteData);
       setCashOpen(cashStatus.abierto);
-      if (typeof tab === "number" && !siteData.flatMap((site) => site.pisos).some((item) => item.id === tab)) {
-        setTab(siteData[0]?.pisos[0]?.id ?? "PARA_LLEVAR");
-      }
+      const floors = siteData.flatMap((site) => site.pisos);
+      setTab((current) => (
+        typeof current === "number" && !floors.some((item) => item.id === current)
+          ? (floors[0]?.id ?? "PARA_LLEVAR")
+          : current
+      ));
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "No se pudo cargar el POS.");
     }
@@ -327,9 +359,9 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
     let socket: ReturnType<typeof connectRealtime>;
     try {
       socket = connectRealtime();
-      socket.on("salon:updated", () => { void loadData(); });
+      socket.on("salon:updated", () => { scheduleLiveRefresh(); });
       socket.on("kds:status-changed", (event: { estadoKds?: string; roundId?: number }) => {
-        void loadData();
+        scheduleLiveRefresh();
         if (event.estadoKds === "LISTO") {
           setNotice("Una ronda está lista para servir.");
           if (soundEnabledRef.current && soundContext.current?.state === "running") {
@@ -356,6 +388,7 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
       return;
     }
     return () => {
+      if (refreshTimerRef.current) window.clearTimeout(refreshTimerRef.current);
       socket.disconnect();
     };
   }, []);
@@ -378,14 +411,6 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
       setNotice(error instanceof Error ? error.message : "No se pudo habilitar el sonido.");
     }
   }
-
-  useEffect(() => {
-    if (!showQr || !networkUrl) return;
-    setQrError("");
-    QRCode.toDataURL(networkUrl, { width: 280, margin: 1, errorCorrectionLevel: "M" })
-      .then(setQrDataUrl)
-      .catch((error: unknown) => setQrError(error instanceof Error ? error.message : "No se pudo generar el QR."));
-  }, [showQr, networkUrl]);
 
   function replaceOrder(updated: ActiveOrder) {
     setOrders((current) => current.some((item) => item.id === updated.id)
@@ -556,9 +581,27 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
     } finally { setBusy(false); }
   }
 
-  async function completeSale(sale: Sale) {
-    setCheckoutOpen(false);
-    setSelectedOrderId(undefined);
+  async function cancelEmptyOrder() {
+    if (!order) return;
+    setBusy(true);
+    try {
+      await api(`/api/orders/${order.id}/cancel-empty`, { method: "POST", body: "{}" });
+      setOrders((current) => current.filter((item) => item.id !== order.id));
+      setSelectedOrderId(undefined);
+      setNotice(`Orden ${order.codigoCorto} cancelada y liberada.`);
+      await refreshLiveBoard();
+    } catch (error) {
+      setNotice(error instanceof Error ? error.message : "No se pudo liberar la orden vacía.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function completeSale(sale: Sale, settled = true) {
+    if (settled) {
+      setCheckoutOpen(false);
+      setSelectedOrderId(undefined);
+    }
     try {
       const organization = await api<Organization>("/api/organization");
       setPrintSale({ sale, organization });
@@ -567,17 +610,7 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
     } catch (error) {
       setNotice(error instanceof Error ? error.message : "Venta registrada, pero no se pudo preparar la impresión.");
     } finally {
-      await loadData();
-    }
-  }
-
-  async function loadNetworkInfo() {
-    try {
-      const result = await api<{ kdsUrl: string }>("/api/network/info");
-      setNetworkUrl(result.kdsUrl);
-      setShowQr(true);
-    } catch (error) {
-      setNotice(error instanceof Error ? error.message : "No se pudo consultar la conexión de cocina.");
+      await refreshLiveBoard();
     }
   }
 
@@ -649,6 +682,7 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
       setPinAction(undefined);
       setSupervisorPinOpen(false);
     } catch (error) {
+      if (supervisorPin) throw error;
       setNotice(error instanceof Error ? error.message : "No se pudo modificar la comanda.");
     } finally {
       setBusy(false);
@@ -735,6 +769,10 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
 
   const drafts = order?.detalles.filter((item) => item.enviadoAt === null) ?? [];
   const sentBarItems = order?.detalles.filter((item) => item.enviadoAt !== null) ?? [];
+  const activeOrderItemsCount = order
+    ? [...order.detalles, ...order.rondas.flatMap((round) => round.detalles)]
+      .filter((item) => item.estadoItem !== "ANULADO").length
+    : 0;
   const freeTables = allFloors.flatMap((item) => item.mesas.filter((table) => table.estado === "LIBRE"));
   const currentTableIds = new Set([
     ...(order?.mesaPrincipalId ? [order.mesaPrincipalId] : []),
@@ -745,7 +783,7 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
       <header className="pos-header">
         <div><p className="eyebrow">POS táctil · Fase 2</p><h1>Salón y pedidos</h1></div>
         <div className="button-row">
-          <button className="button button-secondary" onClick={() => void loadNetworkInfo()}><QrCode size={18} /> Conectar Cocina (QR)</button>
+          <button className="button button-secondary" onClick={() => setShowQr(true)}><QrCode size={18} /> Conectar Celular / Cocina (QR)</button>
           <button className={`icon-button ${soundEnabled ? "sound-enabled" : ""}`} aria-label={soundEnabled ? "Sonido activado" : "Activar sonido de cocina"} onClick={() => void enableSound()}><Volume2 size={19} /></button>
           <button className="icon-button" aria-label="Actualizar tablero" onClick={() => void loadData()}><RefreshCw size={19} /></button>
         </div>
@@ -843,22 +881,42 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
               <section className={`pos-catalog ${composerSection === "comanda" ? "mobile-hidden" : ""}`}>
                 <div className="pos-search">
                   <Search size={19} />
-                  <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar plato o producto" aria-label="Buscar en la carta" />
+                  <input value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Buscar en toda la carta (nombre o SKU)…" aria-label="Buscar en la carta" />
+                  {search && (
+                    <button type="button" className="icon-button pos-search-clear" aria-label="Limpiar búsqueda" onClick={() => setSearch("")}>
+                      <X size={17} />
+                    </button>
+                  )}
                 </div>
                 <div className="pos-category-strip">
                   <button className={categoryId === "all" ? "active" : ""} onClick={() => setCategoryId("all")}>Todo</button>
-                  {categories.map((category) => <button key={category.id} className={categoryId === category.id ? "active" : ""} style={{ borderColor: category.colorHex }} onClick={() => setCategoryId(category.id)}>{category.nombre}</button>)}
+                  {categories.map((category) => <button key={category.id} className={categoryId === category.id && !trimmedSearch ? "active" : ""} style={{ borderColor: category.colorHex }} onClick={() => { setCategoryId(category.id); if (search) setSearch(""); }}>{category.nombre}</button>)}
                 </div>
                 <div className="pos-product-grid">
-                  {visibleProducts.map((product) => (
-                    <button className="pos-product-button" key={product.id} disabled={busy} onClick={() => selectProduct(product)}>
-                      <span style={{ backgroundColor: product.categoria.colorHex }} />
-                      <strong>{product.nombreCorto}</strong>
-                      <small>{product.categoria.nombre}</small>
-                      <b>{price(product.precioVenta)}</b>
-                      {product.esCombo && <em>COMBO</em>}
-                    </button>
-                  ))}
+                  {visibleProducts.map((product) => {
+                    const isUnitStock = product.tipoControl === "STOCK_UNITARIO";
+                    const unitStock = product.stockActual ?? 0;
+                    const outOfStock = isUnitStock && unitStock <= 0;
+                    return (
+                      <button
+                        className={`pos-product-button ${outOfStock ? "is-out-of-stock" : ""}`}
+                        key={product.id}
+                        disabled={busy || outOfStock}
+                        onClick={() => selectProduct(product)}
+                      >
+                        <span style={{ backgroundColor: product.categoria.colorHex }} />
+                        <strong>{product.nombreCorto}</strong>
+                        <small>{product.categoria.nombre}</small>
+                        <b>{price(product.precioVenta)}</b>
+                        {product.esCombo && <em>COMBO</em>}
+                        {isUnitStock && (
+                          <em className={outOfStock ? "stock-pill-empty" : "stock-pill-ok"}>
+                            {outOfStock ? "SIN STOCK" : `Stock ${unitStock}`}
+                          </em>
+                        )}
+                      </button>
+                    );
+                  })}
                   {!visibleProducts.length && <p className="empty-state">No hay productos disponibles para esta búsqueda.</p>}
                 </div>
                 <button className="button button-coral full-width" onClick={() => setManualOpen(true)}><Plus size={19} /> Pedido Manual (Fuera de Carta)</button>
@@ -886,11 +944,27 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
                       {item.notaCocina && <small className="draft-note">{item.notaCocina}</small>}
                       {selectedDraftId === item.id && item.enviarAKds && (
                         <div className="draft-note-tools">
-                          {notes.map((note) => <button key={note.id} onClick={(event) => {
-                            event.stopPropagation();
-                            const nextNotes = [...new Set([...(item.notaCocina?.split(" · ") ?? []).filter(Boolean), note.texto])];
-                            void changeDraft(item, { notaCocina: nextNotes.join(" · ") });
-                          }}>{note.texto}</button>)}
+                          {notes.map((note) => {
+                            const currentNotes = (item.notaCocina?.split(" · ") ?? []).filter(Boolean);
+                            const isSelected = currentNotes.includes(note.texto);
+                            return (
+                              <button
+                                key={note.id}
+                                type="button"
+                                className={isSelected ? "active" : ""}
+                                aria-pressed={isSelected}
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  const nextNotes = isSelected
+                                    ? currentNotes.filter((text) => text !== note.texto)
+                                    : [...currentNotes, note.texto];
+                                  void changeDraft(item, { notaCocina: nextNotes.join(" · ") });
+                                }}
+                              >
+                                {note.texto}
+                              </button>
+                            );
+                          })}
                         </div>
                       )}
                     </article>
@@ -899,7 +973,26 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
                   {sentBarItems.length > 0 && (
                     <>
                       <div className="panel-heading sent-bar-heading"><div><p className="eyebrow">Barra / caja</p><h3>Registrado · Sin KDS</h3></div></div>
-                      {sentBarItems.map((item) => <div className="sent-bar-line" key={item.id}><span>{item.cantidad} × {itemName(item)}</span><b>{price(Number(item.precioUnitSnap) * item.cantidad)}</b></div>)}
+                      {sentBarItems.map((item) => (
+                        <article className={`sent-line ${item.estadoItem === "ANULADO" ? "cancelled" : ""}`} key={item.id}>
+                          <div className="sent-bar-line">
+                            <span><strong>{item.cantidad} × {itemName(item)}</strong>{item.estadoItem === "ANULADO" ? " · ANULADO" : ""}</span>
+                            <b>{price(Number(item.precioUnitSnap) * item.cantidad)}</b>
+                          </div>
+                          {item.estadoItem !== "ANULADO" && (
+                            <div className="button-row">
+                              <button className="button button-quiet" onClick={() => setItemAction({
+                                item, kind: "modify", productoId: "", cantidad: item.cantidad,
+                                notaCocina: item.notaCocina ?? "", motivo: "",
+                              })}>Modificar</button>
+                              <button className="button button-danger" onClick={() => setItemAction({
+                                item, kind: "cancel", productoId: "", cantidad: item.cantidad,
+                                notaCocina: item.notaCocina ?? "", motivo: "",
+                              })}>Anular</button>
+                            </div>
+                          )}
+                        </article>
+                      ))}
                     </>
                   )}
 
@@ -914,7 +1007,7 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
                           <div>
                             <strong>{item.cantidad} × {itemName(item)}</strong>
                             {item.estadoItem === "ANULADO" && <b className="cancelled-label">ANULADO</b>}
-                            {item.reemplazadoDeJson !== null && <small className="before-after">Antes: {String((item.reemplazadoDeJson as { nombreAnterior?: string }).nombreAnterior ?? "—")} → Después: {itemName(item)}</small>}
+                            {item.estadoItem === "MODIFICADO" && item.reemplazadoDeJson !== null && <small className="before-after">Antes: {String((item.reemplazadoDeJson as { nombreAnterior?: string }).nombreAnterior ?? "—")} → Después: {itemName(item)}</small>}
                             {modifiersText(item.modificadoresJson) && <small>{modifiersText(item.modificadoresJson)}</small>}
                             {item.notaCocina && <small>{item.notaCocina}</small>}
                           </div>
@@ -936,10 +1029,20 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
                   ))}
                 </div>
                 <footer className="pos-comanda-actions">
+                  {activeOrderItemsCount === 0 && (
+                    <button
+                      type="button"
+                      className="button button-danger full-width"
+                      disabled={busy}
+                      onClick={() => void cancelEmptyOrder()}
+                    >
+                      <Trash2 size={18} /> {order.tipo === "MESA" ? "Liberar mesa vacía" : "Cancelar orden vacía"}
+                    </button>
+                  )}
                   <button className="button button-secondary" disabled={!drafts.length} onClick={openPrintDraft}><Printer size={18} /> Imprimir comanda</button>
                   <button className="button button-primary" disabled={busy || !drafts.length} onClick={() => void sendRound()}><Send size={18} /> Enviar a Cocina</button>
-                  <button className="button button-quiet" disabled={busy || !order.detalles.length && !order.rondas.length} onClick={() => void createPrecuenta()}>Precuenta</button>
-                  <button className="button button-coral" disabled={busy || !order.detalles.length && !order.rondas.length} onClick={() => setCheckoutOpen(true)}>Cobrar</button>
+                  <button className="button button-quiet" disabled={busy || activeOrderItemsCount === 0} onClick={() => void createPrecuenta()}>Precuenta</button>
+                  <button className="button button-coral" disabled={busy || (activeOrderItemsCount === 0 && Number(order.total) <= 0)} onClick={() => setCheckoutOpen(true)}>Cobrar</button>
                 </footer>
               </section>
             </div>
@@ -984,29 +1087,16 @@ export function PosPage({ user, onOpenCash }: { user: PublicUser; onOpenCash: ()
       {supervisorPinOpen && pinAction && (
         <SupervisorPinModal
           onClose={() => { setSupervisorPinOpen(false); setPinAction(undefined); }}
-          onAuthorized={({ pin, motivo }) => { void performItemAction({ ...pinAction, motivo }, pin); }}
+          onSubmitPin={({ pin, motivo }) => performItemAction({ ...pinAction, motivo }, pin)}
         />
       )}
-      {showQr && (
-        <div className="modal-backdrop">
-          <section className="modal-card qr-modal" role="dialog" aria-modal="true" aria-labelledby="qr-title">
-            <div className="panel-heading">
-              <div><p className="eyebrow">Red local Wi-Fi</p><h2 id="qr-title">Conectar Cocina</h2></div>
-              <button className="icon-button" aria-label="Cerrar" onClick={() => setShowQr(false)}><X size={20} /></button>
-            </div>
-            {qrDataUrl && <img src={qrDataUrl} alt="Código QR de acceso a Cocina" />}
-            {qrError && <p className="form-error" role="alert">{qrError}</p>}
-            <a href={networkUrl}>{networkUrl}</a>
-            <p className="muted">Escanea desde el celular conectado a la misma red Wi-Fi de Caja.</p>
-          </section>
-        </div>
-      )}
+      {showQr && <MobileAccessQrModal defaultTarget="cocina" onClose={() => setShowQr(false)} />}
       {printJob && <PrintableComanda job={printJob} />}
       {checkoutOpen && order && <CheckoutModal
         order={order}
         onClose={() => setCheckoutOpen(false)}
         onOrderUpdated={(updated) => replaceOrder({ ...order, ...updated })}
-        onSale={(sale) => void completeSale(sale)}
+        onSale={(sale, settled) => void completeSale(sale, settled)}
       />}
       {precuentaOrder && <PrintablePrecuenta order={precuentaOrder} onClose={() => setPrecuentaOrder(undefined)} />}
       {printSale && <PrintableNotaVenta sale={printSale.sale} organization={printSale.organization} />}

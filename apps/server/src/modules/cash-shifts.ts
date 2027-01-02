@@ -1,7 +1,8 @@
-import { MetodoPago, Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { HttpError } from "../errors.js";
 import { runBackup } from "./backups.js";
+import { BASE_PAYMENT_METHODS, ensureDefaultPaymentMethods } from "./payment-methods.js";
 import { z } from "zod";
 
 const idSchema = z.coerce.number().int().positive();
@@ -15,6 +16,7 @@ type Summary = {
   ingresos: Prisma.Decimal;
   egresos: Prisma.Decimal;
   pagos: Record<string, Prisma.Decimal>;
+  metodosConfig: Array<{ codigo: string; nombre: string }>;
 };
 
 function localDayStart(now: Date) {
@@ -34,7 +36,8 @@ async function findSummary(tx: Prisma.TransactionClient, shiftId: number): Promi
     include: { usuario: { select: { nombre: true } } },
   });
   if (!shift) throw new HttpError("Turno de caja no encontrado.", 404);
-  const [sales, methods, movements] = await Promise.all([
+  await ensureDefaultPaymentMethods(tx);
+  const [sales, methods, movements, methodConfigs] = await Promise.all([
     tx.ventaDocumento.aggregate({
       where: { turnoId: shift.id, estadoSunat: { not: "ANULADO" } },
       _sum: { total: true },
@@ -49,14 +52,32 @@ async function findSummary(tx: Prisma.TransactionClient, shiftId: number): Promi
       where: { turnoId: shift.id },
       _sum: { monto: true },
     }),
+    tx.formaPagoConfig.findMany({
+      orderBy: [{ orden: "asc" }, { id: "asc" }],
+      select: { codigo: true, nombre: true },
+    }),
   ]);
-  const paymentTotals = Object.fromEntries(
-    Object.values(MetodoPago).map((method) => [method, new Prisma.Decimal(0)]),
-  ) as Record<MetodoPago, Prisma.Decimal>;
-  for (const payment of methods) paymentTotals[payment.metodo] = payment._sum.monto ?? new Prisma.Decimal(0);
+  const orderedCodes = [
+    ...methodConfigs.map((m) => m.codigo),
+    ...BASE_PAYMENT_METHODS.map((m) => m.codigo),
+  ];
+  const paymentTotals: Record<string, Prisma.Decimal> = {};
+  for (const code of orderedCodes) {
+    if (!paymentTotals[code]) paymentTotals[code] = new Prisma.Decimal(0);
+  }
+  for (const payment of methods) {
+    paymentTotals[payment.metodo] = payment._sum.monto ?? new Prisma.Decimal(0);
+  }
   const ingreso = movements.find((movement) => movement.tipo === "INGRESO")?._sum.monto ?? new Prisma.Decimal(0);
   const egreso = movements.find((movement) => movement.tipo === "EGRESO")?._sum.monto ?? new Prisma.Decimal(0);
-  const efectivo = paymentTotals.EFECTIVO;
+  const efectivo = paymentTotals.EFECTIVO ?? new Prisma.Decimal(0);
+  const knownCodes = new Set(methodConfigs.map((m) => m.codigo));
+  const metodosConfig = [
+    ...methodConfigs,
+    ...Object.keys(paymentTotals)
+      .filter((code) => !knownCodes.has(code))
+      .map((code) => ({ codigo: code, nombre: code })),
+  ];
   return {
     turno: {
       id: shift.id,
@@ -70,6 +91,7 @@ async function findSummary(tx: Prisma.TransactionClient, shiftId: number): Promi
     ingresos: ingreso,
     egresos: egreso,
     pagos: paymentTotals,
+    metodosConfig,
   };
 }
 
@@ -155,7 +177,19 @@ export async function registerCashShiftRoutes(app: FastifyInstance) {
     });
     if (!shift) throw new HttpError("No hay un turno abierto.", 404);
     const summary = await app.prisma.$transaction((tx) => findSummary(tx, shift.id));
-    return summary;
+    return {
+      turno: {
+        ...summary.turno,
+        montoInicial: summary.turno.montoInicial.toFixed(2),
+      },
+      ventasTotales: summary.ventasTotales.toFixed(2),
+      efectivoVentas: summary.efectivoVentas.toFixed(2),
+      efectivoEsperado: summary.efectivoEsperado.toFixed(2),
+      ingresos: summary.ingresos.toFixed(2),
+      egresos: summary.egresos.toFixed(2),
+      pagos: Object.fromEntries(Object.entries(summary.pagos).map(([method, amount]) => [method, amount.toFixed(2)])),
+      metodosConfig: summary.metodosConfig,
+    };
   });
 
   app.get("/api/cash-shifts", {
@@ -207,8 +241,8 @@ export async function registerCashShiftRoutes(app: FastifyInstance) {
           efectivoEsperado: summary.efectivoEsperado,
           efectivoDeclarado: declared,
           diferencia: difference,
-          yapeTotal: summary.pagos.YAPE,
-          plinTotal: summary.pagos.PLIN,
+          yapeTotal: summary.pagos.YAPE ?? new Prisma.Decimal(0),
+          plinTotal: summary.pagos.PLIN ?? new Prisma.Decimal(0),
           tarjetaTotal: (summary.pagos.VISA ?? new Prisma.Decimal(0)).plus(summary.pagos.MASTERCARD ?? new Prisma.Decimal(0)),
         },
         include: { usuario: { select: { nombre: true } } },
@@ -282,6 +316,7 @@ export async function registerCashShiftRoutes(app: FastifyInstance) {
           ventasAnuladas: cancelledSales._count._all,
           montoAnulado: (cancelledSales._sum.total ?? new Prisma.Decimal(0)).toFixed(2),
           pagos: Object.fromEntries(Object.entries(summary.pagos).map(([method, amount]) => [method, amount.toFixed(2)])),
+          metodosConfig: summary.metodosConfig,
           efectivoEsperado: summary.efectivoEsperado.toFixed(2),
           efectivoDeclarado: declared.toFixed(2),
           diferencia: difference.toFixed(2),

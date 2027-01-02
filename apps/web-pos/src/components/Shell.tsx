@@ -1,9 +1,10 @@
 import { useState } from "react";
 import {
   LayoutDashboard, Map, Moon, Package, Settings, Shield, Sun, Users, ShoppingCart,
-  LogOut, PanelLeftClose, PanelLeftOpen, KeyRound, Wallet, ChefHat, type LucideIcon,
+  LogOut, PanelLeftClose, PanelLeftOpen, KeyRound, Wallet, ChefHat, QrCode, type LucideIcon,
 } from "lucide-react";
 import type { PublicUser } from "@lared/shared";
+import { MobileAccessQrModal } from "./MobileAccessQrModal.js";
 
 export type PageId = "home" | "pos" | "floors" | "catalog" | "kds" | "users" | "roles" | "settings" | "operations";
 
@@ -32,6 +33,7 @@ type Props = {
 
 export function Shell({ user, page, theme, onPage, onTheme, onSwitchPin, onLogout, children }: Props) {
   const [collapsed, setCollapsed] = useState(false);
+  const [mobileQrOpen, setMobileQrOpen] = useState(false);
   const items = navigation.filter((item) => item.id === "operations"
     ? ["cash:manage", "inventory:manage", "suppliers:manage", "reports:view", "backups:manage"].some((permission) => user.permisos.includes(permission))
     : user.permisos.includes(item.permission ?? ""));
@@ -67,10 +69,27 @@ export function Shell({ user, page, theme, onPage, onTheme, onSwitchPin, onLogou
       <main className="main-content">
         <header className="topbar">
           <div><p className="eyebrow">Restaurant - Marisquería</p><strong>La Red · Huancayo</strong></div>
-          <div className="topbar-user"><span>{user.rol.nombre}</span><div className="avatar small">{user.nombre.slice(0, 1).toUpperCase()}</div></div>
+          <div className="topbar-actions">
+            <button
+              type="button"
+              className="button button-secondary topbar-qr-btn"
+              onClick={() => setMobileQrOpen(true)}
+              aria-label="Abrir código QR para conectar celular o cocina"
+            >
+              <QrCode size={18} />
+              <span>Conectar Celular (QR)</span>
+            </button>
+            <div className="topbar-user"><span>{user.rol.nombre}</span><div className="avatar small">{user.nombre.slice(0, 1).toUpperCase()}</div></div>
+          </div>
         </header>
         <div className="page-content">{children}</div>
       </main>
+      {mobileQrOpen && (
+        <MobileAccessQrModal
+          defaultTarget={page === "kds" || user.rol.codigo === "COCINA" ? "cocina" : "app"}
+          onClose={() => setMobileQrOpen(false)}
+        />
+      )}
     </div>
   );
 }

@@ -13,3 +13,4 @@ Thumbs.db
 *.tsbuildinfo
 apps/desktop/release/
 apps/desktop/out/
+uploads/

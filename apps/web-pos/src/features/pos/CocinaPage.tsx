@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Check, CircleOff, Clock3, Coffee, ListFilter, LogIn, Printer, RefreshCw, Volume2,
+  Check, CircleOff, Clock3, Coffee, ListFilter, LogIn, Printer, QrCode, RefreshCw, Volume2,
 } from "lucide-react";
 import type { PublicUser } from "@lared/shared";
 import { api, getToken, loginPin, setToken } from "../../api.js";
+import { MobileAccessQrModal } from "../../components/MobileAccessQrModal.js";
 import { connectRealtime } from "./realtime.js";
 import { PrintableComanda, type PrintJob } from "./PrintableComanda.js";
 import type { CatalogProduct, KitchenRound, OrderItem } from "./types.js";
@@ -112,6 +113,7 @@ export function CocinaPage() {
   const [now, setNow] = useState(Date.now());
   const [busyRoundId, setBusyRoundId] = useState<number>();
   const [printJob, setPrintJob] = useState<PrintJob>();
+  const [showMobileQr, setShowMobileQr] = useState(false);
   const audioContext = useRef<AudioContext | null>(null);
   const reconnectTimer = useRef<number | undefined>(undefined);
   const wakeLock = useRef<{ release: () => Promise<void> } | undefined>(undefined);
@@ -249,7 +251,11 @@ export function CocinaPage() {
     if (busyRoundId) return;
     const nextState = round.estadoKds === "PENDIENTE"
       ? "EN_PREPARACION"
-      : round.estadoKds === "EN_PREPARACION" ? "LISTO" : null;
+      : round.estadoKds === "EN_PREPARACION"
+        ? "LISTO"
+        : round.estadoKds === "LISTO"
+          ? "ENTREGADO"
+          : null;
     if (!nextState) return;
     setBusyRoundId(round.id);
     try {
@@ -321,6 +327,7 @@ export function CocinaPage() {
         <div className="kds-brand"><img src="/logo-la-red.jpeg" alt="" /><div><p className="eyebrow">KDS · Wi-Fi local</p><h1>Cocina</h1></div></div>
         <div className="button-row">
           <span className={`kds-connection ${connected ? "connected" : "disconnected"}`}>{connected ? "Conectado" : "Sin conexión"}</span>
+          <button className="button button-quiet" onClick={() => setShowMobileQr(true)} aria-label="Mostrar código QR para celular"><QrCode size={18} /> QR Celular</button>
           <button className="button button-quiet" onClick={() => void loadRounds()} aria-label="Actualizar comandas"><RefreshCw size={18} /></button>
           <button className="button button-quiet" onClick={() => setShowSummary((current) => !current)}><ListFilter size={18} /> Resumen ({summary.reduce((total, item) => total + item.cantidad, 0)})</button>
           <button className="button button-secondary" onClick={() => void openAvailability()}><CircleOff size={18} /> Agotado Hoy (86)</button>
@@ -377,7 +384,7 @@ export function CocinaPage() {
                     <strong className="kds-quantity">{item.cantidad}×</strong>
                     <div className="kds-dish-detail">
                       <strong>{itemName(item)}</strong>
-                      {beforeName(item) && <p className="kds-before-after"><del>{beforeName(item)}</del><span>→</span><b>{itemName(item)}</b></p>}
+                      {item.estadoItem === "MODIFICADO" && beforeName(item) && <p className="kds-before-after"><del>{beforeName(item)}</del><span>→</span><b>{itemName(item)}</b></p>}
                       {modifiersText(item.modificadoresJson) && <p className="kds-modifier">{modifiersText(item.modificadoresJson)}</p>}
                       {item.notaCocina && <p className="kds-kitchen-note">{item.notaCocina}</p>}
                       {item.estadoItem === "ANULADO" && <span className="kds-cancelled-label">ANULADO</span>}
@@ -390,12 +397,14 @@ export function CocinaPage() {
                 <button className="button button-secondary" onClick={() => printRound(round)}><Printer size={18} /> Imprimir Comanda</button>
                 {round.estadoKds === "PENDIENTE" && <button className="button button-primary" disabled={busyRoundId === round.id} onClick={() => void updateRound(round)}>EMPEZAR</button>}
                 {round.estadoKds === "EN_PREPARACION" && <button className="button button-success" disabled={busyRoundId === round.id} onClick={() => void updateRound(round)}><Check size={18} /> MARCAR LISTO</button>}
+                {round.estadoKds === "LISTO" && <button className="button button-quiet" disabled={busyRoundId === round.id} onClick={() => void updateRound(round)}><Check size={18} /> DESPACHAR</button>}
               </footer>
             </article>
           );
         })}
       </section>
       {printJob && <PrintableComanda job={printJob} />}
+      {showMobileQr && <MobileAccessQrModal defaultTarget="cocina" onClose={() => setShowMobileQr(false)} />}
       {!started && connected && <span className="sr-only">Timbre pendiente de habilitar</span>}
     </main>
   );

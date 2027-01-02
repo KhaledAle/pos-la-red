@@ -1,21 +1,37 @@
 import bcrypt from "bcryptjs";
-import { MetodoPago, Prisma } from "@prisma/client";
+import { Prisma, type FormaPagoConfig } from "@prisma/client";
 import type { FastifyInstance } from "fastify";
 import { HttpError } from "../errors.js";
+import { ensureDefaultPaymentMethods } from "./payment-methods.js";
 import { z } from "zod";
 
 const idSchema = z.coerce.number().int().positive();
 const moneySchema = z.coerce.number().finite().min(0).max(99999999.99);
 const paymentSchema = z.object({
-  metodo: z.nativeEnum(MetodoPago),
+  metodo: z.string().trim().min(2).max(40).transform((v) => v.toUpperCase()),
   monto: moneySchema,
   recibido: moneySchema.optional(),
   nroOperacion: z.string().trim().max(120).optional(),
 });
 const saleInclude = {
-  pagos: { orderBy: { id: "asc" as const } },
+  pagos: {
+    orderBy: { id: "asc" as const },
+    include: { formaPago: { select: { id: true, codigo: true, nombre: true } } },
+  },
   detalles: { orderBy: { id: "asc" as const } },
-  orden: { select: { id: true, codigoCorto: true, tipo: true, mesaPrincipal: { select: { codigo: true } } } },
+  orden: {
+    select: {
+      id: true,
+      codigoCorto: true,
+      tipo: true,
+      costoEnvase: true,
+      costoEnvaseExtra: true,
+      costoDelivery: true,
+      descuentoMonto: true,
+      total: true,
+      mesaPrincipal: { select: { codigo: true } },
+    },
+  },
   turno: { select: { id: true, usuario: { select: { nombre: true } } } },
 };
 
@@ -75,28 +91,42 @@ async function remainingLines(tx: Prisma.TransactionClient, orderId: number) {
   });
 }
 
-function paymentRecords(payments: z.infer<typeof paymentSchema>[], total: Prisma.Decimal) {
+function paymentRecords(
+  payments: z.infer<typeof paymentSchema>[],
+  total: Prisma.Decimal,
+  methodsByCode: Map<string, FormaPagoConfig>,
+) {
   const sum = payments.reduce((amount, payment) => amount.plus(decimal(payment.monto)), new Prisma.Decimal(0));
   if (sum.comparedTo(total) !== 0) throw new HttpError("La suma de los medios de pago debe igualar el total.", 400);
   return payments.map((payment) => {
+    const config = methodsByCode.get(payment.metodo);
+    if (!config || !config.activo) {
+      throw new HttpError(`La forma de pago ${payment.metodo} no está activa o no existe.`, 400);
+    }
     const amount = decimal(payment.monto);
-    if (payment.metodo === "EFECTIVO") {
+    if (config.esEfectivo) {
       const received = payment.recibido === undefined ? amount : decimal(payment.recibido);
       if (received.lessThan(amount)) throw new HttpError("El efectivo recibido no cubre el monto indicado.", 400);
       return {
-        metodo: payment.metodo,
+        metodo: config.codigo,
+        formaPagoId: config.id,
         monto: amount,
         recibido: received,
         vuelto: received.minus(amount),
-        nroOperacion: payment.nroOperacion,
+        nroOperacion: payment.nroOperacion || null,
       };
     }
+    const reference = payment.nroOperacion?.trim() || null;
+    if (config.requiereReferencia && !reference) {
+      throw new HttpError(`Ingresa el código de operación o referencia para ${config.nombre}.`, 400);
+    }
     return {
-      metodo: payment.metodo,
+      metodo: config.codigo,
+      formaPagoId: config.id,
       monto: amount,
       recibido: null,
       vuelto: null,
-      nroOperacion: payment.nroOperacion,
+      nroOperacion: reference,
     };
   });
 }
@@ -133,11 +163,11 @@ export async function registerSalesRoutes(app: FastifyInstance) {
       version: z.number().int().positive(),
       monto: moneySchema.refine((value) => value > 0).default(1),
     }).parse(request.body);
-    return app.prisma.$transaction(async (tx) => {
+    const updated = await app.prisma.$transaction(async (tx) => {
       const order = await tx.orden.findUnique({ where: { id } });
       if (!order || !["ABIERTA", "PRECUENTA"].includes(order.estado)) throw new HttpError("La orden no está activa.", 409);
       if (order.version !== body.version) throw new HttpError("La orden cambió en otra sesión. Recarga antes de continuar.", 409);
-      const updated = await tx.orden.update({
+      const next = await tx.orden.update({
         where: { id },
         data: {
           costoEnvaseExtra: { increment: decimal(body.monto) },
@@ -153,8 +183,10 @@ export async function registerSalesRoutes(app: FastifyInstance) {
           detalleJson: { ordenId: id, monto: body.monto.toFixed(2) },
         },
       });
-      return updated;
+      return next;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    app.io.to("pos").emit("salon:updated", { orderId: id, version: updated.version });
+    return updated;
   });
 
   app.post("/api/orders/:id/discount", {
@@ -180,18 +212,34 @@ export async function registerSalesRoutes(app: FastifyInstance) {
       if (!order || !["ABIERTA", "PRECUENTA"].includes(order.estado)) throw new HttpError("La orden no está activa.", 409);
       if (order.version !== body.version) throw new HttpError("La orden cambió en otra sesión. Recarga antes de continuar.", 409);
       if ((await paidAmount(tx, id)).greaterThan(0)) throw new HttpError("No se puede cambiar el descuento después de un pago parcial.", 409);
-      if (body.tipo === "MONTO" && decimal(body.valor).greaterThan(order.total)) {
-        throw new HttpError("El descuento no puede superar el total de la orden.", 400);
+
+      const activeDetails = await tx.ordenDetalle.findMany({
+        where: { ordenId: id, estadoItem: { not: "ANULADO" } },
+        select: { cantidad: true, precioUnitSnap: true },
+      });
+      const linesGross = activeDetails.reduce(
+        (sum, detail) => sum.plus(detail.precioUnitSnap.mul(detail.cantidad)),
+        new Prisma.Decimal(0),
+      );
+      const grossTotal = roundMoney(
+        linesGross
+          .plus(order.costoEnvase)
+          .plus(order.costoEnvaseExtra)
+          .plus(order.costoDelivery),
+      );
+
+      if (body.tipo === "MONTO" && decimal(body.valor).greaterThan(grossTotal)) {
+        throw new HttpError("El descuento no puede superar el total bruto de la orden.", 400);
       }
       const supervisor = await findAdminByPin(tx, body.supervisorPin);
       if (!supervisor) throw new HttpError("PIN de administrador inválido.", 403);
       let discount = body.tipo === "CORTESIA"
-        ? order.total
+        ? grossTotal
         : body.tipo === "PORCENTAJE"
-          ? order.total.mul(decimal(body.valor)).div(100)
+          ? grossTotal.mul(decimal(body.valor)).div(100)
           : decimal(body.valor);
-      discount = roundMoney(Prisma.Decimal.min(discount, order.total));
-      const nextTotal = Prisma.Decimal.max(order.total.minus(discount), 0);
+      discount = roundMoney(Prisma.Decimal.min(discount, grossTotal));
+      const nextTotal = Prisma.Decimal.max(grossTotal.minus(discount), 0);
       const updated = await tx.orden.update({
         where: { id },
         data: { descuentoMonto: discount, total: nextTotal, version: { increment: 1 } },
@@ -202,12 +250,20 @@ export async function registerSalesRoutes(app: FastifyInstance) {
           supervisorId: supervisor.id,
           accion: body.tipo === "CORTESIA" ? "CORTESIA" : "DESCUENTO",
           entidad: "ORDEN",
-          detalleJson: { ordenId: id, tipo: body.tipo, valor: body.valor, descuento: discount.toFixed(2) },
+          detalleJson: {
+            ordenId: id,
+            tipo: body.tipo,
+            valor: body.valor,
+            totalBruto: grossTotal.toFixed(2),
+            descuento: discount.toFixed(2),
+            totalNeto: nextTotal.toFixed(2),
+          },
           motivo: body.motivo,
         },
       });
       return updated;
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    app.io.to("pos").emit("salon:updated", { orderId: id, version: result.version });
     return result;
   });
 
@@ -270,7 +326,12 @@ export async function registerSalesRoutes(app: FastifyInstance) {
         }
         selected = expected.equals(outstanding) ? availableLines : [];
       }
-      const payments = paymentRecords(body.pagos, expected);
+
+      await ensureDefaultPaymentMethods(tx);
+      const paymentMethods = await tx.formaPagoConfig.findMany({ where: { activo: true } });
+      const methodsByCode = new Map(paymentMethods.map((method) => [method.codigo, method]));
+      const payments = paymentRecords(body.pagos, expected, methodsByCode);
+
       if (body.monto !== undefined && !body.lineas?.length && !expected.equals(decimal(body.monto))) {
         throw new HttpError("El monto solicitado no coincide con los pagos recibidos.", 400);
       }
@@ -283,6 +344,23 @@ export async function registerSalesRoutes(app: FastifyInstance) {
       const correlativo = (next._max.correlativo ?? 0) + 1;
       const subtotal = roundMoney(expected.div(1.18));
       const igv = roundMoney(expected.minus(subtotal));
+
+      const detailCreates = selected.length
+        ? selected.map((line) => ({
+          ordenDetalleId: line.id,
+          nombreSnap: line.producto?.nombre ?? line.nombrePersonalizado ?? "Venta libre",
+          cantidad: line.quantity,
+          precioUnitSnap: line.precioUnitSnap,
+        }))
+        : expected.greaterThan(0)
+          ? [{
+            ordenDetalleId: null,
+            nombreSnap: `Pago parcial · División de cuenta (${order.codigoCorto})`,
+            cantidad: 1,
+            precioUnitSnap: expected,
+          }]
+          : [];
+
       const sale = await tx.ventaDocumento.create({
         data: {
           ordenId: order.id,
@@ -295,14 +373,7 @@ export async function registerSalesRoutes(app: FastifyInstance) {
           total: expected,
           estadoSunat: "NO_APLICA",
           pagos: { create: payments },
-          detalles: {
-            create: selected.map((line) => ({
-              ordenDetalleId: line.id,
-              nombreSnap: line.producto?.nombre ?? line.nombrePersonalizado ?? "Venta libre",
-              cantidad: line.quantity,
-              precioUnitSnap: line.precioUnitSnap,
-            })),
-          },
+          detalles: { create: detailCreates },
         },
         include: saleInclude,
       });
@@ -335,7 +406,13 @@ export async function registerSalesRoutes(app: FastifyInstance) {
           estado: settled ? "PAGADA" : order.estado,
           version: { increment: 1 },
         },
-        select: { id: true, version: true, mesaPrincipalId: true, mesasUnidas: { select: { mesaId: true } } },
+        select: {
+          id: true,
+          estado: true,
+          version: true,
+          mesaPrincipalId: true,
+          mesasUnidas: { select: { mesaId: true } },
+        },
       });
       if (settled) {
         const tableIds = [
@@ -349,13 +426,19 @@ export async function registerSalesRoutes(app: FastifyInstance) {
           usuarioId: operator.id,
           accion: "COBRAR_ORDEN",
           entidad: "VENTA",
-          detalleJson: { ventaId: sale.id, ordenId: order.id, total: expected.toFixed(2), correlativo },
+          detalleJson: {
+            ventaId: sale.id,
+            ordenId: order.id,
+            total: expected.toFixed(2),
+            correlativo,
+            pagadaCompleta: settled,
+          },
         },
       });
-      return { sale, order: updatedOrder };
+      return { sale, order: updatedOrder, settled };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     app.io.to("pos").emit("salon:updated", { orderId: body.ordenId, version: result.order.version });
-    return reply.code(201).send(result.sale);
+    return reply.code(201).send({ ...result.sale, ordenLiquidada: result.settled });
   });
 
   app.get("/api/sales", {
@@ -368,7 +451,7 @@ export async function registerSalesRoutes(app: FastifyInstance) {
       ordenId: idSchema.optional(),
       pisoId: idSchema.optional(),
       categoriaId: idSchema.optional(),
-      metodo: z.nativeEnum(MetodoPago).optional(),
+      metodo: z.string().trim().min(1).max(40).transform((v) => v.toUpperCase()).optional(),
     }).parse(request.query);
     return app.prisma.ventaDocumento.findMany({
       where: {

@@ -99,6 +99,48 @@ async function readOrder(tx: Prisma.TransactionClient, id: number) {
   return tx.orden.findUniqueOrThrow({ where: { id }, include: orderInclude });
 }
 
+async function assertUnitStockAvailable(
+  tx: Prisma.TransactionClient,
+  orderId: number,
+  product: { id: number; nombre: string; tipoControl: string; stockActual: number },
+  desiredQty: number,
+  excludeDetailId?: number,
+) {
+  if (product.tipoControl !== "STOCK_UNITARIO") return;
+  const [reservedLines, paidLines] = await Promise.all([
+    tx.ordenDetalle.findMany({
+      where: {
+        ordenId: orderId,
+        productoId: product.id,
+        estadoItem: { not: "ANULADO" },
+        ...(excludeDetailId ? { id: { not: excludeDetailId } } : {}),
+      },
+      select: { cantidad: true },
+    }),
+    tx.ventaDetalle.findMany({
+      where: {
+        venta: { ordenId: orderId, estadoSunat: { not: "ANULADO" } },
+        ordenDetalle: {
+          productoId: product.id,
+          ...(excludeDetailId ? { id: { not: excludeDetailId } } : {}),
+        },
+      },
+      select: { cantidad: true },
+    }),
+  ]);
+  const reservedTotal = reservedLines.reduce((sum, item) => sum + item.cantidad, 0);
+  const paidTotal = paidLines.reduce((sum, item) => sum + item.cantidad, 0);
+  const unpaidReserved = Math.max(0, reservedTotal - paidTotal);
+  const available = Math.max(0, product.stockActual - unpaidReserved);
+  if (desiredQty > available) {
+    throw new HttpError(
+      `Stock insuficiente para ${product.nombre} (disponible: ${available}).`,
+      409,
+      "STOCK_INSUFICIENTE",
+    );
+  }
+}
+
 async function resolveProductLine(
   tx: Prisma.TransactionClient,
   productId: number,
@@ -294,6 +336,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         });
         if (!tableUpdate.count) throw new HttpError("La mesa ya no está libre. Actualiza el salón.", 409);
       }
+      const initialExtras = body.costoEnvase + body.costoDelivery;
       const order = await tx.orden.create({
         data: {
           codigoCorto: nextCode,
@@ -306,12 +349,68 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           direccionDelivery: body.direccionDelivery || null,
           costoEnvase: asDecimal(body.costoEnvase),
           costoDelivery: asDecimal(body.costoDelivery),
+          total: asDecimal(initialExtras),
         },
       });
       return readOrder(tx, order.id);
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
     app.io.to("pos").emit("salon:updated", { orderId: code.id });
     return reply.code(201).send(code);
+  });
+
+  app.post("/api/orders/:id/cancel-empty", {
+    preHandler: [app.authenticate, app.authorize("orders:manage")],
+  }, async (request) => {
+    const orderId = idSchema.parse((request.params as { id: string }).id);
+    const operator = currentOperator(request);
+    await app.prisma.$transaction(async (tx) => {
+      const order = await tx.orden.findUnique({
+        where: { id: orderId },
+        select: {
+          id: true,
+          codigoCorto: true,
+          estado: true,
+          mesaPrincipalId: true,
+          mesasUnidas: { select: { mesaId: true } },
+        },
+      });
+      if (!order) throw new HttpError("Orden no encontrada.", 404);
+      if (order.estado !== "ABIERTA" && order.estado !== "PRECUENTA") {
+        throw new HttpError("La orden ya no está activa.", 409);
+      }
+      const [activeItems, activeSales] = await Promise.all([
+        tx.ordenDetalle.count({ where: { ordenId: orderId, estadoItem: { not: "ANULADO" } } }),
+        tx.ventaDocumento.count({ where: { ordenId: orderId, estadoSunat: { not: "ANULADO" } } }),
+      ]);
+      if (activeItems > 0) {
+        throw new HttpError("Solo se puede liberar directamente una orden sin ítems activos.", 409);
+      }
+      if (activeSales > 0) {
+        throw new HttpError("No se puede cancelar una orden que ya tiene pagos emitidos.", 409);
+      }
+      await tx.orden.update({
+        where: { id: orderId },
+        data: { estado: "ANULADA", total: asDecimal(0), version: { increment: 1 } },
+      });
+      const tableIds = [
+        ...(order.mesaPrincipalId ? [order.mesaPrincipalId] : []),
+        ...order.mesasUnidas.map(({ mesaId }) => mesaId),
+      ];
+      if (tableIds.length) {
+        await tx.mesa.updateMany({ where: { id: { in: tableIds } }, data: { estado: "LIBRE" } });
+      }
+      await tx.auditoriaEvento.create({
+        data: {
+          usuarioId: operator.id,
+          accion: "CANCELAR_ORDEN_VACIA",
+          entidad: "ORDEN",
+          detalleJson: { ordenId: orderId, codigoCorto: order.codigoCorto },
+          motivo: "Liberación de orden vacía sin consumo.",
+        },
+      });
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+    app.io.to("pos").emit("salon:updated", { orderId });
+    return { cancelled: true, orderId };
   });
 
   app.post("/api/orders/:id/items", {
@@ -351,6 +450,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         sendToKitchen = body.enviarAKds ?? true;
       } else {
         const line = await resolveProductLine(tx, body.productoId!, body.modificadores);
+        await assertUnitStockAvailable(tx, orderId, line.product, body.cantidad);
         productId = line.product.id;
         price = line.price;
         modifiers = line.modifiers;
@@ -408,8 +508,12 @@ export async function registerOrderRoutes(app: FastifyInstance) {
           enviadoAt: null,
           estadoItem: "ACTIVO",
         },
+        include: { producto: { select: { id: true, nombre: true, tipoControl: true, stockActual: true } } },
       });
       if (!item) throw new HttpError("El ítem ya no está en borrador.", 409);
+      if (body.cantidad !== undefined && item.producto && body.cantidad > item.cantidad) {
+        await assertUnitStockAvailable(tx, params.orderId, item.producto, body.cantidad, item.id);
+      }
       await tx.ordenDetalle.update({
         where: { id: item.id },
         data: {
@@ -629,6 +733,7 @@ export async function registerOrderRoutes(app: FastifyInstance) {
       if (body.nuevoProductoId !== undefined) {
         const selection = body.nuevosModificadores ?? [];
         const line = await resolveProductLine(tx, body.nuevoProductoId, selection);
+        await assertUnitStockAvailable(tx, params.orderId, line.product, body.nuevaCantidad, item.id);
         productId = line.product.id;
         customName = null;
         unitPrice = line.price;
@@ -638,10 +743,19 @@ export async function registerOrderRoutes(app: FastifyInstance) {
         productId = null;
         customName = body.nuevoNombrePersonalizado;
         sendToKitchen = item.enviarAKds;
-      } else if (body.nuevosModificadores !== undefined && item.productoId) {
-        const line = await resolveProductLine(tx, item.productoId, body.nuevosModificadores);
-        unitPrice = line.price;
-        modifiers = line.modifiers;
+      } else if (item.productoId) {
+        const existingProduct = await tx.producto.findUnique({
+          where: { id: item.productoId },
+          select: { id: true, nombre: true, tipoControl: true, stockActual: true },
+        });
+        if (existingProduct && body.nuevaCantidad > item.cantidad) {
+          await assertUnitStockAvailable(tx, params.orderId, existingProduct, body.nuevaCantidad, item.id);
+        }
+        if (body.nuevosModificadores !== undefined) {
+          const line = await resolveProductLine(tx, item.productoId, body.nuevosModificadores);
+          unitPrice = line.price;
+          modifiers = line.modifiers;
+        }
       }
       await tx.ordenDetalle.update({
         where: { id: item.id },
